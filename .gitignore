@@ -1,0 +1,64 @@
+# --- Game data: never commit anything taken from the disc -------------------
+*.iso
+*.chd
+*.cue
+*.bin
+*.img
+*.cso
+*.elf
+*.zip
+*.7z
+*.ps2
+*.mcd
+*.mcr
+*.psu
+*.state
+*.sstate
+*.dmp
+/disc/
+/games/
+/ps2-native-recomp/games/
+/ps2-native-recomp/generated/
+# The game's own program (SLUS_200.69) and any copy of it, wherever it sits
+SLUS_200.69
+SLUS_200*
+SLUS_200.69.*
+!docs/**/*.png
+!docs/**/*.jpg
+
+# --- Local investigation scratch and caches (not part of the repo) ---------
+/work/
+/_trial/
+/_ref/
+/_local/
+
+# --- Build output -----------------------------------------------------------
+/build/
+/dist/
+/ps2-native-recomp/build/
+/ps2-native-recomp/tools/
+/ps2-native-recomp/third_party/
+/hub/build/
+/TheBouncerRecomp.exe
+/TheBouncerRecomp.exe.old
+*.log
+*.tmp
+*.obj
+*.pdb
+
+# --- Runtime state written by the port / launcher ---------------------------
+/settings.ini
+/bouncer-options/boot.txt
+/launcher.ini
+/covers/
+/hd_cache/
+
+# --- Editor / OS ------------------------------------------------------------
+/.vs/
+/.vscode/
+/.idea/
+*.swp
+Thumbs.db
+.DS_Store
+__pycache__/
+*.pyc

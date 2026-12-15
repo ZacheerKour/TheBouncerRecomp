@@ -1,0 +1,6 @@
+*.sh text eol=lf
+*.png binary
+*.jpg binary
+*.iso binary
+*.bin binary
+*.ps2 binary
