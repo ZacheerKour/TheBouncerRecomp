@@ -28,6 +28,18 @@ on the developer's own disc copy.
 | Title | `Press START button`, The Bouncer logo, copyright line |
 | Main menu (`title-main-menu.png`) | City/airship background; right-hand vertical list: `STORY MODE`, `VERSUS MODE`, `SURVIVAL MODE`, `OPTIONS` |
 | Options (`options-menu.png`) | Header `OPTIONS` top-left; 2x2 tiles: `CONTROLLER SETTINGS` (gamepad icon), `LOAD & SAVE` (memory-card icon), `SOUND SETTINGS` (speaker icon), `LANGUAGE SELECTION` (`En/Jp` icon); `EXIT` button lower right; prompt bar `× : Confirm   △ : Exit` |
+| Controller Settings (`controller-settings.png`) | Header `OPTIONS` + `CONTROLLER SETTINGS` + gamepad icon; one row `Controller` with choices `1 2 3 4` (choice 1 highlighted); `EXIT` button; prompt bar `× : Confirm   △ : Exit` |
+| Sound Settings (`sound-settings.png`) | Header `OPTIONS` + `SOUND SETTINGS` + speaker icon; rows `Sound Mode` (`Stereo` / `Monaural`) and `5.1 Channel / Dolby Digital` (`Off` / `On(Selected movies only)`), selected values framed; bottom buttons `DEFAULT`, `OK`, `CANCEL`; prompt bar `× : Confirm   △ : Cancel` |
+| Language Selection (`language-selection.png`) | Header `OPTIONS` + `LANGUAGE SELECTION` + `En/Jp` icon; rows `Subtitles` (`English` / `Japanese` / `Off`), `Dialog` (`English` / `Japanese`), `Menus` (`English` / `Japanese`); bottom buttons `DEFAULT`, `OK`, `CANCEL`; same prompt bar |
+
+Options sub-page layout pattern: a dark header strip with the bold grey `OPTIONS`
+title at the left and the page name plus a matching icon at the right; below it
+a row-label column and a wider column of segmented option buttons with a
+brighter border on the chosen value. Toggle/choice pages end with a
+`DEFAULT | OK | CANCEL` button row and `× : Confirm   △ : Cancel` in the prompt
+bar. `OPTIONS` uses a blocky all-caps face for headers and tile labels, and a
+softer mixed-case face for row labels and option values. Exact glyph coverage
+and the VRAM font pages still need to be dumped and checked.
 
 Observed input/timing notes (development build, scripted pad):
 
