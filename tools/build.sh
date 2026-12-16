@@ -41,6 +41,11 @@ fi
 bash scripts/setup.sh --native-only
 bash scripts/port.sh bouncer "$iso" --native-only
 
+# A formatted 8 MB memory card so the game's SAVE flow works on first run.
+if [ ! -f "$here/ps2-native-recomp/games/bouncer/bouncer.ps2" ]; then
+  python scripts/mcformat.py games/bouncer/bouncer.ps2
+fi
+
 if [ -f "$here/hub/build.sh" ]; then
   bash "$here/hub/build.sh"
 fi

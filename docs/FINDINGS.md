@@ -99,6 +99,33 @@ to be explored.
    `work/functions.csv` (local, not committed). The built-in `ps2_analyzer`
    exported 7,450 functions and a config with 216 runtime-handled stubs.
 
+## Story mode, pause menu, saving and launcher (verified on the native port)
+
+All checks below are scripted pad runs on the developer's own disc copy with a
+scratch memory card, not a human play-through.
+
+| Check | Evidence |
+|---|---|
+| Main menu to Story Mode | START on the title -> main menu; Cross on `STORY MODE` opens a sub-menu with `NEW GAME`, `LOAD GAME`, `EXTRA GAME`, `EXIT` and a description box (`story-mode-menu.png`) |
+| New Game | Cross on `NEW GAME` starts the opening news broadcast and cut-scenes; frames ~4800-25000 show DFBC news, satellite briefing, Mikado briefing, Sion arriving at the bar |
+| Gameplay reached | By frame ~28000 the 3D bar brawl is running with the party HUD (Sion / Volt / Kou) (`story-gameplay.png`) |
+| Pause menu | START during gameplay at frame 29000 opens the Pause Menu over the dimmed game (`pause-menu.png`): red-bordered window, title `PAUSE`, label `MENU`, tiles `STATUS`, `TITLE SCREEN`, `EXTRA SKILLS`, `EXIT`; description box (`STAGE OF FAR: Defeat all enemies.`); prompt `START button : Exit` |
+| Save | Options > `LOAD & SAVE` > `SAVE` > `SLOT 1` > save area `01` writes the card and shows `Saving complete.` with slot 01 populated, character icons, Play Time and Clear count (`save-complete.png`). Runtime log: `card use so far: 397 page reads, 1030 page writes, 88 block erases`; the card file's mtime changed |
+| Load | Choosing `LOAD` with an empty formatted card reports `No save data for this title exists on the selected memory card(8MB)(for PlayStation 2)!` under `MEMORY CARD slot 1` |
+| Launcher | `TheBouncerRecomp.exe` (Win32 + GDI+): game-art panel from the title/main-menu capture, `PLAY`, `SETTINGS`, `QUIT`, disc path and memory-card status, settings for Fullscreen / Widescreen 16:9 / 1x-2x-3x resolution saved in `launcher.ini` (`launcher.png`) |
+
+Notes for input timing: the title screen ignores START during its fade-in; the
+main menu opens after START is pressed once it is fully shown. `LOAD & SAVE`
+starts with `LOAD` focused; `SAVE` is one Right press away. A formatted 8 MB
+card is needed before saving; the launcher/build creates
+`games/bouncer/bouncer.ps2` with the toolkit's `mcformat.py`.
+
+The launcher currently uses the title/main-menu capture checked in under
+`docs/screenshots/title-main-menu.png` as its art panel (or `launcher-art.png`
+beside the exe if supplied). It launches `ps2-native-recomp`'s `ps2run.exe`
+with the disc, `--window`/`--fullscreen`, `--widescreen`, `PS2_SCALE` and the
+shared memory card path.
+
 ## What was tried before choosing the base
 
 - A direct PS2Recomp bring-up was attempted: `ps2_analyzer` found 7,450
@@ -115,14 +142,15 @@ to be explored.
 
 ## Still open
 
-- Decode where the Options tile menu lives and how it draws text/icons; find
-  hook points for adding PC Settings without writing into the game's save or
-  config data.
-- Explore Controller Settings, Sound Settings, Language Selection, Load & Save
-  and the pause menu in the running port.
-- Build the in-game PC Settings pages (Display, Graphics, Performance, Audio,
-  Controls, Buttons and keys, System) with on/off, choices, sliders, section
-  headers, greyed-out rows, long scrolling lists, reset, and rebinding.
-- Launcher with game art, disc detection and settings; modern-resolution and
-  window options; keyboard, mouse and gamepad; tests on a copy of the disc and
-  memory card.
+- PC Settings inside the game's own Options menu is not implemented yet. The
+  player-facing menu currently has only the five original Options tiles; no
+  `PC SETTINGS` entry exists yet.
+- Controller Settings, Sound Settings, Language Selection, Load & Save and the
+  Pause Menu have been observed; their deeper sub-pages and rebinding flows
+  have not all been exercised.
+- The launcher is mouse/keyboard only at the moment (no gamepad navigation in
+  the launcher window yet). It assumes the game has already been built with
+  `tools/build.sh`; `PLAY` launches the built `ps2run.exe`.
+- No tests yet for the game's own config/save isolation against PC Settings,
+  because PC Settings does not exist yet. The memory-card save flow above is
+  the game's original save path and was verified only on a scratch card.

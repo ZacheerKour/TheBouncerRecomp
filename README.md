@@ -8,10 +8,12 @@ This repository contains **no game code, no game data and no BIOS**. The
 recompiled C++ and built game program are generated on your own machine from
 **your own disc** and are ignored by git.
 
-> Status: early bring-up. The port builds from the retail disc, boots natively
-> (Direct3D 12 / Vulkan), plays the opening and reaches the title screen, main
-> menu and the game's own **OPTIONS** screen. The PC Settings pages inside the
-> game menu and the custom launcher are the next work. See
+> Status: playable early build. The port builds from the retail disc, boots
+> natively (Direct3D 12 / Vulkan), reaches the title, main menu, the game's
+> own OPTIONS pages, starts Story Mode, reaches gameplay, opens the Pause
+> Menu, and saves/loads through the game's memory-card flow on a scratch card.
+> The custom launcher (`TheBouncerRecomp.exe`) is built. PC Settings inside the
+> game's Options menu is not implemented yet. See
 > [docs/FINDINGS.md](docs/FINDINGS.md).
 
 ## Requirements
