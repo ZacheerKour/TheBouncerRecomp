@@ -48,7 +48,7 @@ Then summarise with `python tools/realtime_report.py --frames ... --log ...`.
 | Pause | START during gameplay (~frame 29000) | PAUSE window: STATUS, TITLE SCREEN, EXTRA SKILLS, EXIT |
 | Save | Options > LOAD & SAVE > SAVE > SLOT 1 > save area 01 | `Saving complete.` |
 | Load | Story Mode > LOAD GAME > SLOT 1 > 01 > YES (`testcard.ps2` shows `Not Applicable`; use a save made at the post-battle Save screen) | `Loading complete.` then the bar story scene resumes and Cross advances into the next playable plaza fight (scripted 2026-12-16); Options > LOAD & SAVE also reaches `Loading complete.` |
-| PC Settings | Options screen: Down from SOUND SETTINGS to the `PC SETTINGS` tile, Cross; Display, Graphics, Performance, Audio, Controls, System | Each row works at once and is still set after a restart (`keys.ini`); Text and Menus and Graphics API say that they wait for the next start; F1 still opens the overlay |
+| PC Settings | Options screen: Down from SOUND SETTINGS to the `PC SETTINGS` tile, Cross; Display, Graphics, Performance, Audio, Controls, Buttons and Keys, System; with a controller, the keyboard and the mouse | Each row works at once; a new key or button works and the press does nothing else; the prompts at the bottom name the device in use; Esc and right click go back; values are still set after a restart (`keys.ini`); Text and Menus and Graphics API say that they wait for the next start; F1 still opens the overlay |
 | Launcher | Double-click `TheBouncerRecomp.exe` | Art panel, PLAY/SETTINGS/QUIT |
 
 Timings are guest-frame based; the title ignores START during its fade-in.
@@ -78,9 +78,8 @@ it.
 ## Known issues (do not duplicate)
 
 - PC Settings has a `PC SETTINGS` tile on the game's Options page (Down from
-  the bottom row, Cross/Enter opens it) and the F1 fallback, but the page is
-  drawn by the game. Only Display is made: the other categories,
-  the pause menu entry, mouse and rebinding are not made yet.
+  the bottom row, Cross/Enter opens it) and the F1 fallback, the page is
+  drawn by the game. The pause menu entry is not made yet.
 - `Play.cmd` is the one-file setup/build wrapper; the launcher itself has no
   in-window setup/progress UI and has not been tested on a clean clone yet.
 - Real-time 60 fps pacing: Auto/1x/2x hold 60 on the reference GPU, but fixed

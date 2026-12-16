@@ -11,8 +11,8 @@ handoff; keep it under two pages. Open work is in beads (`bd ready`), not here.
   submodule, then the launcher (`hub/launcher.cpp`, `TheBouncerRecomp.exe`).
 - `patches/`: 0001 F1 overlay; 0002 Auto scale and pipeline cache; 0003 output upscaler;
   0005 hooks and calls into game code; 0006 settings for a port's own menu. There is no
-  0004 any more. The submodule's working tree must equal all patches applied. To make a
-  patch, diff against a clean clone.
+  0004 any more. The submodule's working tree must equal all patches applied. To write
+  0006 again after a change there: `bash tools/make_patch.sh`.
 - `src/pcsettings` is our menu, drawn by the game's own functions. `menu.cpp` is the model
   (pages, rows, cursor) and knows nothing about the game. `bouncer_menu.cpp` hooks the
   Options screen at the addresses in `probes.txt` and draws. `game_text.hpp` turns text into
@@ -25,15 +25,23 @@ handoff; keep it under two pages. Open work is in beads (`bd ready`), not here.
   `keys.ini`. New whole-number settings are one line in `kOptions` (`keymap.cpp`), one in the
   enum, `port_option` and `PortSettings`, and one each in `menu.cpp` and `devtest.py`. `keys.ini` owns these settings; the launcher reads and writes the same file.
   Without a window (headless) a value is only remembered for the run.
-- Default keys: arrows, Enter or Space = Cross, E = Circle, right click = Triangle (back),
-  left click = Square. So left click does not confirm in menus yet.
+- Keys and controller buttons: `keymap::Config` (`inputs`, `pad`; `pad_cross = a` lines in
+  `keys.ini`). The menu calls `port_settings::bind(action)`; the next press goes to
+  `port_bind_event` and nowhere else, and the game gets no input until it is let go.
+- `port_settings::menu_frame()` is called once a frame while a menu of the game shows (probe
+  `0x240058`). While it is, arrows, Enter = Cross and Esc = Triangle work whatever the keys
+  are, the pointer shows, and left and right click confirm and go back. `follows_pointer`
+  means that our code places the clicks itself (`pointer()`, `press_confirm()`).
+- Prompts: `write_prompts` changes the game's own prompt entries in guest RAM, with
+  `port_settings::prompt()`. An empty prompt (PlayStation pad, or no window) keeps the symbols.
+- Layout units are not picture lines: picture y = layout y * 11 / 12 - 3, of 448.
 
 ## Goals (2026-12-16; full evidence in `PORT_GOALS.md`)
 
 | Goal | Status | Next gap |
 |---|---|---|
 | G1 60 fps | Auto, 1x and 2x hold 59.9 to 60.3 fps in the first brawl (RTX 4070 SUPER); 4x is 19 fps | `bouncer-boq`; game clock against a wall clock; a heavier scene |
-| G2 Settings menu | Partial: 6 of 7 pages, 17 settings, `devtest.py check` 17/17 | `bouncer-hs6.4`: Buttons and Keys, mouse, prompts, Pause menu |
+| G2 Settings menu | Partial: all 7 pages, rebinding, mouse, device prompts in Options; `devtest.py check` 25/25 | `bouncer-hs6.4`: Pause menu, glyph check per language |
 | G3 Launcher | Partial | setup progress in the launcher; spaces and accents in paths |
 | G4 Playtest-ready | Partial: save, quit, load and play on works by script; no person has played it | `bouncer-c3t` |
 | G5 GitHub-ready | Partial: a private path in old history | `bouncer-dd3` (owner) |
@@ -68,8 +76,11 @@ handoff; keep it under two pages. Open work is in beads (`bd ready`), not here.
   drivers: one step on every row, saved, loaded again, reset, and the menu's sounds recorded
   at two volumes. Then a real Direct3D window with real keys on a Windows desktop of its own
   (`tools/hidden_desktop.py`, class `Window`), with pictures of what the window shows in
-  `build/devtest/shots/window_*.png`: size, VSync, full screen, look, upscaler, frame rate.
-- Not proven by it: Vulkan, Mute in Background, rumble and dead zone on a real pad, the mouse
+  `build/devtest/shots/window_*.png`: size, VSync, full screen, look, upscaler, frame rate,
+  rebinding, clicks and prompts. Controller rebinding and hover run on the dummy drivers
+  with a virtual controller and mouse (`run(..., pad=[...])`, `PS2_PAD_SCRIPT`).
+- Not proven by it: the visible pointer (pictures do not have it), dragging a slider, the
+  wheel, clicks with Overscan Crop on, a real pad of any make, Vulkan, Mute in Background, rumble and dead zone on a real pad, the mouse
   stick settings in play (they are only shown to be saved), and how anything sounds or feels.
 - `python tools/devtest.py shot <name> "<frames>" <frame:button> ...` gives a picture sheet.
   `--boot` starts at power-on. Example, the Graphics page: `shot graphics "280"
@@ -93,6 +104,9 @@ handoff; keep it under two pages. Open work is in beads (`bd ready`), not here.
   style directly (`glowing_text`).
 - The game resets page numbers of 5 and up each frame; the hooks at `0x240104` and
   `0x240108` handle that.
+- Hover cannot be tested with posted window messages: the player's pointer is elsewhere, so
+  Windows takes each move back at once. Hence the `mouse` step of `PS2_PAD_SCRIPT`.
+- `--frames-dir` also writes every 60th frame: pick pictures by name, not by order.
 - A patch made from `git archive` has CRLF changes in every line; use a clone.
 - `work/gameplay.state` loads to the title screen, not gameplay: every number from it was
   wrong. Headless speed is not a frame rate.
@@ -103,17 +117,12 @@ handoff; keep it under two pages. Open work is in beads (`bd ready`), not here.
 ## Next step
 
 `bouncer-hs6.4`, in this order:
-1. Buttons and Keys page (the only greyed-out one). `keymap::assign_input` already swaps keys
-   and refuses the program's own; `capture_event` in `window.cpp` is the F1 menu's capture.
-   It needs a binding row kind, texts that cross from the window thread to the game thread,
-   and a press that only binds. Controller buttons cannot be changed in the runtime yet
-   (`kPadButtons`). It is the first page with more rows than fit, so test the scrolling.
-2. Mouse in the menu (hover, left click confirms, right click goes back) and prompts that
-   follow the device in use.
-3. The Pause menu entry. A worker was reverse-engineering it on 2026-12-16: see
-   `OPTIONS_MENU_RE.md` section 7 and, if that is still the short old text, start from
-   `work/g1_brawl.state`.
-4. The glyph check for every language (the unit test covers the English font only).
+1. The Pause menu entry. `OPTIONS_MENU_RE.md` section 7 has the research and section 12 the
+   plan (fewer hooks than section 7 proposes). None of those hooks has been run. Start from
+   `work/g1_brawl.state` (START at 28620). Add a check that opens our page from the pause,
+   changes a row and resumes, in a window run too (Esc opens the pause and must not close it
+   again in the same press). Then the other two kinds of pause menu.
+2. The glyph check for every language (the unit test covers the English font only).
 
 Show the owner screenshots of the pages. Their ear and hands are still needed for sound and
 feel (`devtest.py window`); don't wait for it.

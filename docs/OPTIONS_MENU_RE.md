@@ -199,3 +199,20 @@ Seen in headless runs from `g2_opt.state` with scripted pad presses (`work/exp/m
 - **Thin font (0) colours:** `0x29` normal, `0x25` focused. The bold font's colours come out blue or worse in it.
 - **Pressed label** (white with a blue glow): not possible with a layout entry; see `glowing_text` (text style fields 0 = 3, 8 = 1, 0x10 = 0x0B).
 - **Sounds:** 5 move, 6 confirm, 7 back, volume from `0x1FD1E8(1)`. Requested, not listened to.
+- **Prompt bars** (seen working): `0x3509C8` (Confirm, Exit) and `0x350C28` (Confirm, Cancel), four entries each: text, right-aligned text,
+  symbol `0x0E` (Cross), symbol `0x0D` (Triangle). They can be changed in RAM; the game's Sound page follows too.
+
+## 12. Plan for the Pause menu entry (2026-12-16, read from the code, not run)
+
+- **Use page 5, not 4.** The top page returns chosen = cursor + 1 = 5 for cursor 4, and `0x21A390..0x21A3B0` then stores page 5 by itself;
+  on the way back the cursor becomes page - 1 = 4 by itself (`0x21A3F8`). So the hooks at `0x21A390` and `0x21A424` in section 7 are not needed.
+  Page 5 also goes to `0x21A2D4`, where our page runs (object `r23`, result in `r9`); `0x21A318` must write 5 back to `0x390FB8`.
+- **Remaining hooks:** `0x219DA8` (frame begins: `menu_frame`, prompts), `0x21BF50` (tile), `0x21B6A4` (cursor and mouse), `0x21C130` (no game
+  frame for cursor 4), `0x21A2D4` (page), `0x21A318` (keep page 5).
+- **Tile:** layout box (128, 240, 384, 64) after the window data is changed as in "Room for a fifth tile". The game's tiles for the mouse:
+  192x64 at (128,112), (128,176), (320,112), (320,176).
+- **Page:** same rows as in Options. The background, heading, icon, button (type 4) and prompt calls of `draw_page` use Options art that is not
+  loaded, so these need a pause version: `0x220500(obj, 1)`, a window like array `0x34A150`, type 3 panels as buttons, `0x2205C8(obj, 1)`.
+- **Prompts:** `0x349918` has one text ("START button : Exit"); `0x349A08` has two texts and the Triangle symbol. Esc is Triangle in a menu, and
+  Triangle on the top page chooses EXIT, so "Esc : Exit" is right there. START on our page should resume (`r9` = 4).
+- **To check:** whether `0x390FB8` is still 5 at the next pause after leaving our page with START.
