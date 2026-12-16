@@ -24,19 +24,21 @@ cd "$here"
 git submodule update --init ps2-native-recomp
 
 cd "$here/ps2-native-recomp"
-patch_file="$here/patches/ps2-native-recomp.patch"
-if [ -f "$patch_file" ]; then
+shopt -s nullglob
+for patch_file in "$here"/patches/*.patch; do
+  name=$(basename "$patch_file")
   if git apply --check "$patch_file" 2> /dev/null; then
     git apply "$patch_file"
-    echo "applied patches/ps2-native-recomp.patch"
+    echo "applied patches/$name"
   elif git apply --reverse --check "$patch_file" 2> /dev/null; then
-    echo "patches/ps2-native-recomp.patch already applied"
+    echo "patches/$name already applied"
   else
-    echo "ps2-native-recomp has local changes that are not patches/ps2-native-recomp.patch" >&2
+    echo "ps2-native-recomp has changes that do not match patches/$name" >&2
     echo "reset it with: git -C ps2-native-recomp checkout . && git -C ps2-native-recomp clean -fd" >&2
     exit 1
   fi
-fi
+done
+shopt -u nullglob
 
 bash scripts/setup.sh --native-only
 bash scripts/port.sh bouncer "$iso" --native-only

@@ -141,9 +141,23 @@ shared memory card path.
   was reached on the first round, and the Options screen with scripted input.
   The project is therefore based on ps2-native-recomp (MIT).
 
+## PC Settings overlay (interim)
+
+- The toolkit's in-game F1 panel is now rebranded and grouped as **PC SETTINGS**
+  (`patches/0001-pc-settings-overlay.patch`), with rows grouped under System
+  (Resume, Quick save, Quick load, Quit), Display (Picture look, Resolution,
+  Text and menus, Overscan crop, Full screen) and Controls (Show keys,
+  Change keys). It is a host-drawn overlay painted over the game picture while
+  the game waits; it is **not** drawn by the game's own menu engine yet.
+- `tools/build.sh` now applies every `patches/*.patch` to the submodule.
+- Verified only that the toolkit rebuilds cleanly and the exploration round
+  still reaches the end (`work/port_overlay.log`). The overlay's new labels
+  have not yet been screenshot-tested in a window run.
+
 ## Still open
 
-- PC Settings inside the game's own Options menu is not implemented yet. The
+- PC Settings inside the game's own Options menu is not implemented yet; only
+  the host overlay above exists. The
   player-facing menu currently has only the five original Options tiles; no
   `PC SETTINGS` entry exists yet.
 - Controller Settings, Sound Settings, Language Selection, Load & Save and the
