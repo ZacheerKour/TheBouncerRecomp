@@ -1,0 +1,181 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 5f900aa..d217df0 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -825,6 +825,11 @@ if(PS2_GENERATED)
+ 
+     add_executable(ps2run host/main.cpp host/crash.cpp host/switch_file.cpp)  # crash.cpp: the lines a crash writes to the log; switch_file.cpp: switches.txt
+     target_link_libraries(ps2run PRIVATE ps2game ps2runtime)
++    # A port built on this toolkit keeps its own code (probe handlers, menus) outside the toolkit: PS2_PORT_SOURCES names that folder.
++    set(PS2_PORT_SOURCES "${CMAKE_SOURCE_DIR}/../src" CACHE PATH "Folder with the port's own C++ (optional)")
++    file(GLOB_RECURSE port_sources CONFIGURE_DEPENDS "${PS2_PORT_SOURCES}/*.cpp")
++    target_sources(ps2run PRIVATE ${port_sources})
++    target_include_directories(ps2run PRIVATE host)
+     if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64|AMD64")
+         target_sources(ps2run PRIVATE host/profile.cpp)
+         target_compile_definitions(ps2run PRIVATE PS2_PROFILE)
+diff --git a/runtime/include/ps2/generated.hpp b/runtime/include/ps2/generated.hpp
+index 19be644..5551e90 100644
+--- a/runtime/include/ps2/generated.hpp
++++ b/runtime/include/ps2/generated.hpp
+@@ -57,7 +57,11 @@ void syscall(Cpu &c, std::uint32_t pc);
+ void breakpoint(Cpu &c, std::uint32_t pc);
+ void trap(Cpu &c, std::uint32_t pc);
+ void stop(Cpu &c, std::uint32_t pc, const char *what);
++// Called by the translated code just before the instruction at pc, for every address in games/<name>/probes.txt.
+ void probe(Cpu &c, std::uint32_t pc);
++// Who gets those calls (a port's own code); without one, probe() prints the argument registers.
++using ProbeHandler = void (*)(Cpu &c, std::uint32_t pc);
++void set_probe_handler(ProbeHandler handler);
+ 
+ std::uint32_t mfc0(Cpu &c, std::uint32_t reg, std::uint32_t sel);
+ void mtc0(Cpu &c, std::uint32_t reg, std::uint32_t value);
+diff --git a/runtime/include/ps2/system.hpp b/runtime/include/ps2/system.hpp
+index 7b6c136..b23dc56 100644
+--- a/runtime/include/ps2/system.hpp
++++ b/runtime/include/ps2/system.hpp
+@@ -4,6 +4,7 @@
+ 
+ #include <cstdint>
+ #include <functional>
++#include <initializer_list>
+ #include <string>
+ #include <span>
+ #include <vector>
+@@ -104,6 +105,9 @@ struct ThreadContext {
+ 
+ void save_context(const Cpu &c, ThreadContext &t);
+ void load_context(Cpu &c, const ThreadContext &t);
++// Calls a game function from inside a probe handler, on the running thread's own stack, and returns its $v0. Every register is put back.
++// Only for functions that neither wait nor switch threads (drawing, sound requests): the thread cannot sleep in here.
++std::uint32_t guest_call(Cpu &c, std::uint32_t address, std::initializer_list<std::uint32_t> args, std::initializer_list<float> fargs = {});
+ 
+ std::uint64_t now();
+ // The running slice of the EE (hw.cpp, a waiting loop on a timer's count): the cycles it has used so far, a number that changes
+diff --git a/runtime/src/dispatch.cpp b/runtime/src/dispatch.cpp
+index 3e14cda..08a011f 100644
+--- a/runtime/src/dispatch.cpp
++++ b/runtime/src/dispatch.cpp
+@@ -505,7 +505,14 @@ void stop(Cpu &c, std::uint32_t pc, const char *what) {
+     c.pc = pc | kUnwind;
+ }
+ 
++namespace {
++ProbeHandler g_probe_handler = nullptr;
++}
++
++void set_probe_handler(ProbeHandler handler) { g_probe_handler = handler; }
++
+ void probe(Cpu &c, std::uint32_t pc) {
++    if (g_probe_handler) return g_probe_handler(c, pc);
+     std::fprintf(stderr, "[probe] 0x%08X a0 %08X a1 %08X a2 %08X a3 %08X ra %08X v0 %08X\n", pc, c.r[4].w[0], c.r[5].w[0], c.r[6].w[0],
+                  c.r[7].w[0], c.r[31].w[0], c.r[2].w[0]);
+ }
+diff --git a/runtime/src/kernel.cpp b/runtime/src/kernel.cpp
+index 74036c4..0f0a8c0 100644
+--- a/runtime/src/kernel.cpp
++++ b/runtime/src/kernel.cpp
+@@ -15,6 +15,7 @@
+ #include <algorithm>
+ #include <array>
+ #include <atomic>
++#include <bit>
+ #include <stdexcept>
+ #include <cstdio>
+ #include <cstdlib>
+@@ -295,6 +296,36 @@ std::uint32_t run_guest(Cpu &c, Routine kind, std::uint32_t number, std::uint32_
+     return result;
+ }
+ 
++std::uint32_t run_on_thread(Cpu &c, std::uint32_t address, std::initializer_list<std::uint32_t> args, std::initializer_list<float> fargs) {
++    ThreadContext saved;
++    save_context(c, saved);
++    const auto vu0 = c.vu0;
++    const std::uint32_t base = c.base;
++    const bool nested = g_in_handler;
++    g_in_handler = true;   // no thread switch and no interrupt until the function is back
++    unsigned n = 4;        // $a0-$a3, $t0-$t3 (EABI: eight argument registers), then $f12 up
++    for (const std::uint32_t a : args)
++        if (n < 12) c.r[n++].sd[0] = static_cast<std::int32_t>(a);
++    n = 12;
++    for (const float f : fargs)
++        if (n < 20) c.f[n++] = std::bit_cast<std::uint32_t>(f);
++    c.r[29].sd[0] = static_cast<std::int32_t>((c.r[29].w[0] - 256u) & ~15u);
++    c.r[31].sd[0] = static_cast<std::int32_t>(kHandlerReturn);
++    c.pc = address;
++    while (!halted()) {
++        c.pc &= ~kUnwind;
++        if (c.pc == kHandlerReturn) break;
++        if (c.budget <= 0) set_budget(c, 20000);
++        dispatch(c, 0, 0);
++    }
++    const std::uint32_t result = c.r[2].w[0];
++    load_context(c, saved);
++    c.vu0 = vu0;
++    c.base = base;
++    g_in_handler = nested;
++    return result;
++}
++
+ void run_traced(Cpu &c, bool dmac, unsigned cause, const std::vector<Handler> &handlers);
+ 
+ void run_intc(Cpu &c, unsigned cause) {
+@@ -693,6 +724,9 @@ bool must_unwind() {
+ }
+ 
+ bool in_handler() { return g_in_handler; }
++std::uint32_t call_on_thread(Cpu &c, std::uint32_t address, std::initializer_list<std::uint32_t> args, std::initializer_list<float> fargs) {
++    return run_on_thread(c, address, args, fargs);
++}
+ bool interruptible() { return interrupts_enabled() && !g_in_handler; }
+ int current_thread() { return g_current; }
+ 
+diff --git a/runtime/src/kernel.hpp b/runtime/src/kernel.hpp
+index 6fe061b..a0495ac 100644
+--- a/runtime/src/kernel.hpp
++++ b/runtime/src/kernel.hpp
+@@ -5,6 +5,7 @@
+ 
+ #include <cstdint>
+ #include <functional>
++#include <initializer_list>
+ #include <string>
+ #include <vector>
+ 
+@@ -26,6 +27,7 @@ void handle_syscall(Cpu &c, std::uint32_t pc);
+ void service(Cpu &c);
+ bool must_unwind();
+ bool in_handler();
++std::uint32_t call_on_thread(Cpu &c, std::uint32_t address, std::initializer_list<std::uint32_t> args, std::initializer_list<float> fargs);
+ bool interruptible();
+ // Runs the handlers of every pending, enabled interrupt now, nested like those a system call runs (the caller's registers are kept).
+ // EI, MTC0 to Status and a program's D_STAT acknowledge (hw.cpp) use it; it does nothing inside a handler or with interrupts off.
+diff --git a/runtime/src/system.cpp b/runtime/src/system.cpp
+index adef245..40582ff 100644
+--- a/runtime/src/system.cpp
++++ b/runtime/src/system.cpp
+@@ -526,6 +526,10 @@ std::uint64_t scheduled_at(int event) {
+     return UINT64_MAX;
+ }
+ 
++std::uint32_t guest_call(Cpu &c, std::uint32_t address, std::initializer_list<std::uint32_t> args, std::initializer_list<float> fargs) {
++    return kernel::call_on_thread(c, address, args, fargs);
++}
++
+ bool preempt(Cpu &c) {
+     run_due_events();
+     refill(c);
+diff --git a/scripts/port.sh b/scripts/port.sh
+index 0757f11..fd957ab 100755
+--- a/scripts/port.sh
++++ b/scripts/port.sh
+@@ -257,7 +257,8 @@ if [ ${#pnach[@]} -gt 0 ]; then
+ fi
+ echo "${elf#$ROOT/}"
+ toggles=()
+-[ ! -f "$game/toggles.txt" ] || toggles=(--toggles "$game/toggles.txt")  # instructions a patch switches at run time (pnach.py)
++[ ! -f "$game/probes.txt" ] || toggles+=(--probes "$game/probes.txt")  # addresses a port's own code hooks (generated.hpp, probe)
++[ ! -f "$game/toggles.txt" ] || toggles+=(--toggles "$game/toggles.txt")  # instructions a patch switches at run time (pnach.py)
+ modules=()
+ if grep -q SNR2 "$elf" || grep -qa xff2 "$elf"; then
+   "${py[@]}" -I "$here/disc.py" modules "$iso" "$game/modules"
