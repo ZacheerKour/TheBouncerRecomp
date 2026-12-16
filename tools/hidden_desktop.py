@@ -116,6 +116,12 @@ def key(hwnd, vk, down, extended=False):
     u32.PostMessageW(hwnd, 0x100 if down else 0x101, vk, ctypes.c_long(lparam & 0xFFFFFFFF).value)
 
 
+def mouse(hwnd, button, down, x=0, y=0):
+    """Button 0 left, 1 right, 2 middle, or None for a move, as Windows sends it to the window."""
+    message, held = (0x200, 0) if button is None else (((0x201, 1), (0x204, 2), (0x207, 16))[button])
+    u32.PostMessageW(hwnd, message + (0 if button is None or down else 1), held if down else 0, y << 16 | x)
+
+
 def client_size(hwnd):
     r = wt.RECT()
     u32.GetClientRect(hwnd, ctypes.byref(r))

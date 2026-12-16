@@ -25,7 +25,7 @@ constexpr std::uint32_t kUp = 0x1000, kRight = 0x2000, kDown = 0x4000, kLeft = 0
 
 // RAM below the game that is zero in every save state looked at; one entry, string and text style, used up by each call
 constexpr std::uint32_t kEntry = 0xE0000, kText = 0xE0100, kStyle = 0xE0200;
-constexpr std::size_t kTextMax = 64;
+constexpr std::size_t kTextMax = (kStyle - kText) / 2;
 
 struct Box {
     float x, y, w, h;
@@ -65,6 +65,11 @@ struct Painter {
         entry(0x200, sheet, b);
         st32(kEntry + 0x24, 3);
         call(0x20D6C8, static_cast<std::uint32_t>(number));
+    }
+    // the thin font, smaller when the text would not fit (a letter is about 13 wide at scale 1)
+    void fitted(const std::string &s, float x, float y, float w, std::uint32_t colour, float scale) {
+        const float fits = std::min(scale, w / (13.0f * static_cast<float>(std::max<std::size_t>(s.size(), 1))));
+        text(pcs::in_font(s).c_str(), x, y + 10 * (scale - fits), w, colour, kThin, kCentre, fits);
     }
     void text(const char *s, float x, float y, float w, std::uint32_t colour, std::uint32_t font, std::uint32_t align = 0, float scale = 1.0f, float spacing = 0.0f) {
         write(s);
@@ -179,7 +184,26 @@ void read_pad() {
 
 void draw_row(Painter &p, const pcs::Row &row, bool focus, float x, float y) {
     const std::uint32_t colour = !pcs::enabled(row) ? kDark : focus ? kWhite : kNormal;
-    if (row.kind == pcs::Kind::header) return p.text(row.label, x, y + 8, 576, kExitGreen, kBold, 0, 0.9f, 1.0f);
+    if (row.kind == pcs::Kind::header) {
+        p.text(row.label, x, y + 8, 576, kExitGreen, kBold, 0, 0.9f, 1.0f);
+        if (g_menu.page == pcs::Page::keys) {
+            p.text("Key or Mouse", x + 176, y + 10, 268, kThinNormal, kThin, kCentre, 0.8f);
+            p.text("Controller", x + 444, y + 10, 132, kThinNormal, kThin, kCentre, 0.8f);
+        }
+        return;
+    }
+    if (row.kind == pcs::Kind::bind) {  // the key, and the button of a controller
+        const Box cells[] = {{x, y, 176, 32}, {x + 176, y, 268, 32}, {x + 444, y, 132, 32}}, all{x, y, 576, 32};
+        for (const Box &cell : cells) p.panel(cell);
+        if (!focus) p.shade(all);
+        const std::uint32_t thin = focus ? kThinFocus : kThinNormal;
+        p.text(row.label, x, y + 6, 176, colour, kBold, kCentre, 0.9f, 1.0f);
+        const bool waiting = focus && g_menu.waiting();
+        p.fitted(waiting ? "..." : port_settings::keys(row.action), cells[1].x + 6, y + 6, cells[1].w - 12, thin, 0.9f);
+        p.fitted(waiting ? "..." : port_settings::pad_button(row.action), cells[2].x + 6, y + 6, cells[2].w - 12, thin, 0.9f);
+        if (focus) p.frame(all, 3);
+        return;
+    }
     const Box label{x, y, 240, 32}, value{x + 240, y, 336, 32}, whole{x, y, 576, 32};
     if (row.kind != pcs::Kind::value) {
         p.panel(whole);
@@ -242,7 +266,7 @@ void draw_page(Cpu &c, std::uint32_t self) {
     // there is more above or below
     if (g_menu.top > 0) p.text("\x03", 614 - slide, 84, 24, kThinFocus, kThin, 0, 0.8f);
     if (const int last = g_menu.top + pcs::Menu::kShown; last < count && !pcs::is_button(page.rows[last])) p.text("\x04", 614 - slide, 304, 24, kThinFocus, kThin, 0, 0.8f);
-    if (const char *line = g_menu.line(); *line) p.text(line, 32, 346, 576, kThinFocus, kThin, kCentre, 0.8f);
+    if (const std::string line = g_menu.line(); !line.empty()) p.fitted(line, 32, 346, 576, kThinFocus, 0.8f);
 }
 
 // One frame of our page. True when it has been left.

@@ -13,7 +13,7 @@ constexpr Row kRoot[] = {
     {Kind::page, "Performance", kCount, Page::performance},
     {Kind::page, "Audio", kCount, Page::audio},
     {Kind::page, "Controls", kCount, Page::controls},
-    {Kind::page, "Buttons and Keys"},
+    {Kind::page, "Buttons and Keys", kCount, Page::keys},
     {Kind::page, "System", kCount, Page::system},
     {Kind::back, "EXIT"},
 };
@@ -56,13 +56,45 @@ constexpr Row kControls[] = {
     {Kind::defaults, "DEFAULT"},
     {Kind::back, "BACK"},
 };
+constexpr Row kKeys[] = {
+    {Kind::header, "BUTTONS"},
+    {Kind::bind, "Cross", kCount, Page::none, keymap::Cross},
+    {Kind::bind, "Circle", kCount, Page::none, keymap::Circle},
+    {Kind::bind, "Square", kCount, Page::none, keymap::Square},
+    {Kind::bind, "Triangle", kCount, Page::none, keymap::Triangle},
+    {Kind::bind, "L1", kCount, Page::none, keymap::L1},
+    {Kind::bind, "R1", kCount, Page::none, keymap::R1},
+    {Kind::bind, "L2", kCount, Page::none, keymap::L2},
+    {Kind::bind, "R2", kCount, Page::none, keymap::R2},
+    {Kind::bind, "L3", kCount, Page::none, keymap::L3},
+    {Kind::bind, "R3", kCount, Page::none, keymap::R3},
+    {Kind::bind, "Start", kCount, Page::none, keymap::Start},
+    {Kind::bind, "Select", kCount, Page::none, keymap::Select},
+    {Kind::header, "LEFT STICK"},
+    {Kind::bind, "Up", kCount, Page::none, keymap::LeftUp},
+    {Kind::bind, "Down", kCount, Page::none, keymap::LeftDown},
+    {Kind::bind, "Left", kCount, Page::none, keymap::LeftLeft},
+    {Kind::bind, "Right", kCount, Page::none, keymap::LeftRight},
+    {Kind::header, "D-PAD"},
+    {Kind::bind, "Up", kCount, Page::none, keymap::DpadUp},
+    {Kind::bind, "Down", kCount, Page::none, keymap::DpadDown},
+    {Kind::bind, "Left", kCount, Page::none, keymap::DpadLeft},
+    {Kind::bind, "Right", kCount, Page::none, keymap::DpadRight},
+    {Kind::header, "RIGHT STICK"},
+    {Kind::bind, "Up", kCount, Page::none, keymap::RightUp},
+    {Kind::bind, "Down", kCount, Page::none, keymap::RightDown},
+    {Kind::bind, "Left", kCount, Page::none, keymap::RightLeft},
+    {Kind::bind, "Right", kCount, Page::none, keymap::RightRight},
+    {Kind::defaults, "DEFAULT"},
+    {Kind::back, "BACK"},
+};
 constexpr Row kSystem[] = {
     {Kind::reset_all, "Reset All Settings"},
     {Kind::quit, "Quit the Game"},
     {Kind::back, "BACK"},
 };
 constexpr PageInfo kPages[] = {{"PC SETTINGS", kRoot}, {"DISPLAY", kDisplay}, {"GRAPHICS", kGraphics}, {"PERFORMANCE", kPerformance},
-                               {"AUDIO", kAudio}, {"CONTROLS", kControls}, {"SYSTEM", kSystem}};
+                               {"AUDIO", kAudio}, {"CONTROLS", kControls}, {"BUTTONS AND KEYS", kKeys}, {"SYSTEM", kSystem}};
 static_assert(std::size(kPages) == static_cast<std::size_t>(Page::count));
 
 constexpr const char *kOnOff[] = {"Off", "On"};
@@ -97,17 +129,31 @@ const PageInfo &page_info(Page page) { return kPages[static_cast<int>(page)]; }
 const Value &value_info(Setting setting) { return kValues[setting]; }
 bool is_button(const Row &row) { return row.kind == Kind::defaults || row.kind == Kind::back; }
 bool enabled(const Row &row) {
-    return row.kind == Kind::value ? !unavailable(row.setting) : row.kind != Kind::page || row.page != Page::none;
+    return row.kind != Kind::value || !unavailable(row.setting);
 }
 
-const char *Menu::line() const {
+void Menu::tick() {
+    if (notice_frames > 0) --notice_frames;
+    if (!binding) return;
+    const std::string note = binding_note();
+    if (!port_settings::binding()) {
+        binding = false;
+        say(note);
+        sound = Sound::confirm;
+    } else if (!note.empty()) {
+        say(note);  // why the press was not taken
+    }
+}
+
+std::string Menu::line() const {
     if (notice_frames > 0) return notice;
+    if (binding) return "Press the new key or button. Esc or wait: no change";
     if (row().kind != Kind::value) return "";
     if (const char *why = unavailable(row().setting)) return why;
     return restart_pending(row().setting) ? "Used when the game starts the next time" : "";
 }
 
-void Menu::say(const char *text) {
+void Menu::say(const std::string &text) {
     notice = text;
     notice_frames = 150;
 }
@@ -165,6 +211,7 @@ void Menu::leave() {
 }
 
 void Menu::act(Action action) {
+    if (binding) return;
     const bool again = armed;
     armed = false;
     const auto rows = page_info(page).rows;
@@ -189,18 +236,24 @@ void Menu::act(Action action) {
         if (!value_info(row().setting).names.empty()) change(1);  // (a slider moves with left and right)
         return;
     case Kind::back: leave(); return;
+    case Kind::bind:
+        notice_frames = 0;
+        binding = true;
+        bind(row().action);
+        break;
     case Kind::page:
-        if (!enabled(row())) return say("Not available yet");
         enter(row().page, 0);
         break;
     case Kind::defaults:
         for (const Row &r : rows)
             if (r.kind == Kind::value) set(r.setting, value_info(r.setting).standard);
+        if (page == Page::keys) default_bindings();
         say("Default settings restored");
         break;
     case Kind::reset_all:
         if (again) {
             for (int i = 0; i < kCount; ++i) set(static_cast<Setting>(i), kValues[i].standard);
+            default_bindings();
             say("All PC settings are back to their defaults");
         } else {
             armed = true;

@@ -2,6 +2,7 @@
 #pragma once
 
 #include <cstring>
+#include <string>
 
 namespace pcs {
 
@@ -24,6 +25,21 @@ inline bool glyph(char ch, int &row, int &column) {
             return true;
         }
     return false;
+}
+
+// The name of a key with the characters that the font does not have written out.
+inline std::string in_font(const std::string &name) {
+    static constexpr struct { char ch; const char *word; } kWords[] = {{'\\', "Backslash"}, {'`', "Backquote"}, {'^', "Caret"}, {'{', "Left Brace"}, {'}', "Right Brace"}, {'$', "Dollar"}};
+    std::string out;
+    for (const char ch : name) {
+        int row, column;
+        const char *word = "?";
+        for (const auto &w : kWords)
+            if (w.ch == ch) word = w.word;
+        if (glyph(ch, row, column)) out += ch;
+        else out += word;
+    }
+    return out;
 }
 
 }  // namespace pcs

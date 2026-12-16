@@ -16,6 +16,12 @@ bool port_settings::allowed(Setting s, int v) { return s != kWindowSize || (v > 
 const char *port_settings::unavailable(Setting s) { return s == kMouseSpeed && !g_value[kMouseStick] ? "no" : nullptr; }
 bool port_settings::restart_pending(Setting s) { return s == kGraphicsApi && g_value[s]; }
 void port_settings::quit() { g_quit = true; }
+static int g_bind = -1, g_default_keys = 0;
+static std::string g_note;
+std::string port_settings::binding_note() { return g_note; }
+void port_settings::bind(int action) { g_bind = action, g_note.clear(); }
+bool port_settings::binding() { return g_bind >= 0; }
+void port_settings::default_bindings() { ++g_default_keys; }
 
 #define CHECK(x) ((x) ? void() : (std::printf("FAILED line %d: %s\n", __LINE__, #x), std::exit(1)))
 
@@ -26,12 +32,13 @@ static void drawable(const char *s) {
 
 int main() {
     using namespace pcs;
-    int seen[kCount] = {};
+    int seen[kCount] = {}, bound[keymap::ActionCount] = {};
     for (int i = 0; i < static_cast<int>(Page::count); ++i) {
         const PageInfo &page = page_info(static_cast<Page>(i));
         drawable(page.title);
         for (const Row &r : page.rows) {
             drawable(r.label);
+            if (r.kind == Kind::bind) ++bound[r.action];
             if (r.kind != Kind::value) continue;
             ++seen[r.setting];
             for (const char *name : value_info(r.setting).names) drawable(name);
@@ -39,6 +46,9 @@ int main() {
         CHECK(page.rows.back().kind == Kind::back);
     }
     for (int i = 0; i < kCount; ++i) CHECK(seen[i] == 1);  // every setting has one row
+    for (int a = 0; a <= keymap::Select; ++a) CHECK(bound[a] == 1);  // and every button of the console's controller
+    for (char ch = ' '; ch < '\x7f'; ++ch) drawable(in_font(std::string(1, ch)).c_str());
+    CHECK(in_font("Keypad \\") == "Keypad Backslash");
     int row = 0, column = 0;
     CHECK(glyph('A', row, column) && row == 3 && column == 0);
     CHECK(glyph('z', row, column) && row == 6 && column == 5);
@@ -59,11 +69,6 @@ int main() {
     const auto defaults = [&] { for (int i = 0; i < kCount; ++i) g_value[i] = value_info(static_cast<Setting>(i)).standard; };
     defaults();
     for (; focus().kind == Kind::page; m.act(Action::down)) {
-        if (!enabled(focus())) {
-            m.act(Action::confirm);
-            CHECK(m.page == Page::root && *m.line());
-            continue;
-        }
         const int from = m.cursor;
         m.act(Action::confirm);
         CHECK(m.page != Page::root && focus().kind != Kind::header);
@@ -76,7 +81,7 @@ int main() {
             const int high = v.names.empty() ? v.high : static_cast<int>(v.names.size()) - 1, low = v.names.empty() ? v.low : 0, now = g_value[s];
             if (!enabled(focus())) {
                 m.act(Action::right);
-                CHECK(g_value[s] == now && *m.line());
+                CHECK(g_value[s] == now && !m.line().empty());
                 continue;
             }
             for (const Action a : {Action::left, Action::right})
@@ -96,12 +101,33 @@ int main() {
     m.act(Action::right);
     CHECK(focus().kind == Kind::back);
     m.act(Action::left), m.act(Action::confirm);
-    drawable(m.line());
+    drawable(m.line().c_str());
     CHECK(g_value[kLook] == 5 && g_value[kShowFps] == 1);
     m.act(Action::back);
     m.act(Action::down), m.act(Action::confirm), m.act(Action::down);
-    CHECK(focus().setting == kGraphicsApi && *m.line());  // used at the next start
-    drawable(m.line());
+    CHECK(focus().setting == kGraphicsApi && !m.line().empty());  // used at the next start
+    drawable(m.line().c_str());
+    m.act(Action::back);
+
+    // a row that waits for its new key takes no other press, shows why one was refused, and then what came of it
+    m.open();
+    for (int i = 0; i < 5; ++i) m.act(Action::down);
+    m.act(Action::confirm), m.act(Action::down), m.act(Action::confirm);
+    CHECK(m.page == Page::keys && g_bind == keymap::Circle && m.waiting());
+    drawable(m.line().c_str());
+    const std::string ask = m.line();
+    m.act(Action::down), m.act(Action::back);
+    CHECK(focus().action == keymap::Circle);
+    g_note = "no", m.tick();
+    CHECK(m.waiting() && m.line() == "no");
+    g_note = "yes", g_bind = -1, m.tick();
+    CHECK(!m.waiting() && m.line() == "yes");
+    m.act(Action::confirm);
+    CHECK(m.line() == ask);
+    g_bind = -1, m.tick();
+    while (focus().kind != Kind::defaults) m.act(Action::down);
+    m.act(Action::confirm);
+    CHECK(g_default_keys == 1);
     m.act(Action::back);
 
     // what cannot be taken back asks twice, and forgets the first press when the cursor moves
@@ -109,15 +135,15 @@ int main() {
     for (int i = 0; i < 6; ++i) m.act(Action::down);
     m.act(Action::confirm);
     CHECK(focus().kind == Kind::reset_all);
-    m.act(Action::confirm), drawable(m.line());
+    m.act(Action::confirm), drawable(m.line().c_str());
     CHECK(g_value[kShowFps] == 1);
-    m.act(Action::down), m.act(Action::confirm), drawable(m.line());
+    m.act(Action::down), m.act(Action::confirm), drawable(m.line().c_str());
     CHECK(focus().kind == Kind::quit && !g_quit);
     m.act(Action::up), m.act(Action::down), m.act(Action::confirm);
     CHECK(!g_quit);
     m.act(Action::confirm);
     CHECK(g_quit);
-    m.act(Action::up), m.act(Action::confirm), m.act(Action::confirm), drawable(m.line());
+    m.act(Action::up), m.act(Action::confirm), m.act(Action::confirm), drawable(m.line().c_str());
     for (int i = 0; i < kCount; ++i) CHECK(g_value[i] == value_info(static_cast<Setting>(i)).standard);
     m.act(Action::back), m.act(Action::down), m.act(Action::left);  // EXIT; nothing beside it
     CHECK(m.page == Page::root && focus().kind == Kind::back);

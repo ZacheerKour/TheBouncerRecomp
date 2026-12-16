@@ -65,9 +65,9 @@ def game_args(card):
     return [str(EXE), "games/bouncer/disc/SLUS_200.69", "--disc", "games/bouncer/disc.iso", "--game-dir", "games/bouncer", "--memcard", str(card), "--no-record"]
 
 
-def run(name, frames, presses, *extra, keys=None, boot=False, sound=None):
+def run(name, frames, presses, *extra, keys=None, boot=False, sound=None, pad=()):
     """One run to the given frame on a fresh card; returns its log. With keys (a file) the window code runs, hidden; sound is a file for what the
-    sound device gets (raw 16-bit samples)."""
+    sound device gets (raw 16-bit samples); pad has steps for a virtual controller, such as "40 button 0 a 4"."""
     card = WORK / "cards" / f"{name}.ps2"
     card.parent.mkdir(parents=True, exist_ok=True)
     if not CARD.exists():
@@ -83,6 +83,10 @@ def run(name, frames, presses, *extra, keys=None, boot=False, sound=None):
     if keys:
         args.append("--window")
         env.update(SDL_VIDEODRIVER="dummy", SDL_AUDIODRIVER="dummy", PS2_SDL_RENDERER="1", PS2_KEYS=str(keys))
+        if pad:
+            script = WORK / f"{name}.pad"
+            script.write_text("".join(f"{int(s.split(' ', 1)[0]) + start} {s.split(' ', 1)[1]}\n" for s in ("0 plug 0", *pad)), encoding="utf-8")
+            env.update(PS2_PAD_SCRIPT=str(script), PS2_PAD_NO_HARDWARE="1")
         if sound:
             env.update(SDL_AUDIODRIVER="disk", SDL_DISKAUDIOFILE=str(sound))
     log = WORK / f"{name}.log"
@@ -102,7 +106,7 @@ def make_state():
 
 class Window:
     """The game in a real window on the hidden desktop, from the Options screen on, driven with keys. Use with "with"."""
-    KEYS = {"left": 0x25, "up": 0x26, "right": 0x27, "down": 0x28, "enter": 0x0D, "e": 0x45}
+    KEYS = {"left": 0x25, "up": 0x26, "right": 0x27, "down": 0x28, "enter": 0x0D, "e": 0x45, "k": 0x4B, "esc": 0x1B, "f2": 0x71}
 
     def __init__(self, name, keys):
         hidden_desktop.move_thread_there()
@@ -154,6 +158,13 @@ class Window:
             hidden_desktop.key(self.hwnd, self.KEYS[name], False, arrow)
             time.sleep(then)
 
+    def click(self, button, then=0.4):
+        """0 left, 1 right, 2 middle, where the pointer is"""
+        hidden_desktop.mouse(self.hwnd, button, True)
+        time.sleep(0.1)
+        hidden_desktop.mouse(self.hwnd, button, False)
+        time.sleep(then)
+
     def picture(self, name):
         w, h, data = hidden_desktop.picture(self.hwnd)
         image = Image.frombuffer("RGB", (w, h), data, "raw", "BGRX", 0, 1)
@@ -162,10 +173,10 @@ class Window:
         return image
 
 
-def saved(keys):
+def saved(keys, names=DEFAULTS):
     lines = (line.split("=", 1) for line in keys.read_text(encoding="utf-8").splitlines() if "=" in line and not line.startswith("#"))
     values = {k.strip(): v.strip() for k, v in lines}
-    return {s: values.get(s) for s in DEFAULTS}
+    return {s: values.get(s) for s in names}
 
 
 def check():
@@ -195,6 +206,17 @@ def check():
     expect("Reset All Settings resets and saves every row", saved(keys), DEFAULTS)
     card = (WORK / "cards/default.ps2").read_bytes()
     expect("changing settings leaves the memory card alone", card == CARD.read_bytes(), True)
+    # Buttons and Keys with a controller: the press that chooses a button does only that, and the new button works at once
+    steps, at = [], 10
+    for word in "dpdown dpdown a dpdown dpdown dpdown dpdown dpdown a a b dpdown b righttrigger dpdown dpdown a x".split():
+        steps.append(f"{at} axis 0 {word} 32767 6" if word.endswith("trigger") else f"{at} button 0 {word} 6")
+        at += 80 if word == "a" and len(steps) < 10 else 24
+    keys.unlink()
+    log = run("rebind", at + 20, [], keys=keys, pad=steps)
+    expect("controller buttons can be changed, and swap", saved(keys, ["pad_cross", "pad_circle", "pad_r2", "pad_square", "pad_triangle"]),
+           {"pad_cross": "b", "pad_circle": "righttrigger", "pad_r2": "a", "pad_square": "x", "pad_triangle": "y"})
+    keys.unlink()
+
     loudness = []  # of the sounds of moving through the menu: the Options screen has no music
     presses, end = timed(TO_MENU + " down" * 12)
     for volume in (100, 50):
@@ -254,6 +276,18 @@ def check():
         off = w.wait("[window] full screen off")
         time.sleep(1)
         expect("Full Screen off gives the window back", [off, w.picture("again").size], [True, windowed.size])
+        w.press("e", *["down"] * 5, "enter", then=0.8)  # Buttons and Keys
+        w.press("enter", "k", "k", "f2", "esc")  # Cross = K; K asks again, F2 is refused, Esc leaves it
+        w.picture("keys")
+        expect("a key can be changed, works at once, and the program's keys are refused",
+               [saved(keys, ["cross"])["cross"], "picture look" in w.text().split("Cross: K")[-1]], ["K", False])
+        w.press("down", "k")  # Circle
+        w.click(2)
+        w.press("down", "k", "e")  # Square = E, so Circle (now only the middle button) keeps it
+        expect("a mouse button can be chosen, and a swap gives the other action the old keys", saved(keys, ["circle", "square"]), {"circle": "Middle Mouse", "square": "E"})
+        w.press(*["up"] * 4, "k")  # past the header to BACK, then DEFAULT
+        expect("DEFAULT gives every key back", saved(keys, ["cross", "circle", "square"]),
+               {"cross": "Space, Enter, Keypad Enter", "circle": "E, Middle Mouse", "square": "Left Mouse"})
         w.press("e", "e", then=1)
         expect("the close button ends the game", w.close(), 0)
     values = saved(keys)
