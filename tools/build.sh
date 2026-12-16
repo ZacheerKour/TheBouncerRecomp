@@ -15,7 +15,7 @@ set -euo pipefail
 here=$(cd "$(dirname "$0")/.." && pwd)
 iso=${1:-}
 if [ -z "$iso" ] || [ ! -f "$iso" ]; then
-  echo "usage: bash tools/build.sh <your The Bouncer (USA) .iso>" >&2
+  echo "usage: bash tools/build.sh <your The Bouncer (USA) disc: .iso, .zip or .7z>" >&2
   exit 2
 fi
 iso=$(cd "$(dirname "$iso")" && pwd)/$(basename "$iso")

@@ -1,0 +1,95 @@
+# Playtest pack
+
+Status: draft for the first human playtest. Everything checked so far is a
+scripted pad run on the developer's machine; no person has played this build
+end to end yet.
+
+## How to start and send feedback
+
+1. Build from your own USA SLUS-20069 disc with `tools/build.sh` (see
+   [README.md](../README.md)); the build creates an 8 MB scratch card at
+   `ps2-native-recomp/games/bouncer/bouncer.ps2`.
+2. Start `TheBouncerRecomp.exe`. For a logging run, the game also writes a log
+   copy to `ps2-native-recomp/games/bouncer/logs/ps2run_<date>_<time>.log`.
+3. Set the launcher to **1x native**, **windowed**, **widescreen off** for the
+   first pass. Leave the F1 overlay's settings at their defaults unless the
+   test asks for a change.
+4. If something goes wrong, record the time, what you pressed, whether it
+   repeats, and keep the newest log. Use the GitHub issue templates ("Game bug
+   or visual problem" or "Install or build problem"). Never upload the disc,
+   BIOS, game executable or memory card.
+
+For a performance capture, run the scripted route in a window with:
+
+```powershell
+$env:PS2_WAIT_STATS = "1"
+$env:PS2_PRESENT_LOG = "1"
+$env:PS2_FRAME_LOG = "C:\path\to\frames.csv"
+cd ps2-native-recomp
+.\build\native-bouncer\ps2run.exe games/bouncer/disc/SLUS_200.69 `
+  --disc games/bouncer/disc.iso --game-dir games/bouncer `
+  --memcard games/bouncer/playtest.ps2 --window --no-record --frames 30000 `
+  --press 3200:start:20 --press 3900:cross:15 --press 4400:cross:15
+# then add the remaining --press NNNN:cross:10 entries from tools/bench.py
+```
+
+Then summarise with `python tools/realtime_report.py --frames ... --log ...`.
+
+## Scripted route to repeat
+
+| Step | Input / timing (60 Hz guest frames) | Expected screen |
+|---|---|---|
+| Boot | none | Square/DreamFactory logos, opening montage |
+| Title | START at about frame 3200 | `Press START button`, The Bouncer logo |
+| Main menu | START opens menu around frame 3400 | STORY MODE, VERSUS MODE, SURVIVAL MODE, OPTIONS |
+| Story sub-menu | Cross on STORY MODE at ~3900 | NEW GAME, LOAD GAME, EXTRA GAME, EXIT |
+| New game | Cross on NEW GAME at ~4400 | DFBC news, satellite/Mikado briefings, bar cutscenes |
+| Gameplay | Cross through cutscenes from frame 5200 every 600 | First brawl, Sion/Volt/Kou HUD |
+| Pause | START during gameplay (~frame 29000) | PAUSE window: STATUS, TITLE SCREEN, EXTRA SKILLS, EXIT |
+| Save | Options > LOAD & SAVE > SAVE > SLOT 1 > save area 01 | `Saving complete.` |
+| Load | Options > LOAD & SAVE > LOAD > SLOT 1 > 01 > YES | `Loading complete.` (resume-in-gameplay still unverified) |
+| Launcher | Double-click `TheBouncerRecomp.exe` | Art panel, PLAY/SETTINGS/QUIT |
+
+Timings are guest-frame based; the title ignores START during its fade-in.
+On screen, three DOWN presses from the main menu reach OPTIONS; Cross opens
+it.
+
+## What to look at
+
+- **Picture:** text readable and on screen long enough; no missing textures,
+  black movies, misplaced HUD, wrong fade, lines/seams at 1x and 2x/4x.
+- **Speed/stutter:** does the title, menu, opening and first brawl look evenly
+  paced? Does the in-game play time advance at wall-clock speed? Report any
+  1–2 second stall or audio dropout.
+- **Sound:** BGM, menu sounds, hits, voice and the opening movie's audio;
+  crackles, silence or wrong pitch.
+- **Controls/prompts:** keyboard and pad (if you have one), prompts match the
+  device you used, pause open/close, no stray press after closing a menu,
+  rebind a key in the F1 overlay and check it persists after restart.
+- **Saves:** save, quit, reopen, load and **continue playing** for at least a
+  minute. Also try an empty/unformatted card with a scratch copy, not the
+  only copy of a save.
+- **Settings:** change every launcher and F1 overlay row, restart, check it
+  was kept; check the memory card hash is unchanged by changing PC settings.
+- **Long session:** 30–60 minutes of free play, including a new scene/area if
+  you can reach one: watch for crashes, memory growth and frame-time drift.
+
+## Known issues (do not duplicate)
+
+- PC Settings is **not** in the game's Options/Pause menu yet; only the host
+  F1 overlay exists. The game's Options screen still has four tiles.
+- `Play.cmd` is the one-file setup/build wrapper; the launcher itself has no
+  in-window setup/progress UI and has not been tested on a clean clone yet.
+- Real-time 60 fps pacing has not passed its gate; 1x/4x and heavier scenes
+  are still being measured.
+- Audio output, full-save resume and a clean-clone build have not been
+  verified.
+- Widescreen is exposed as a flag but not verified on HUD/menus/movies.
+- The gamepad launcher path has not been tested with a physical pad.
+
+## What has only been tested by script
+
+Title, main menu, OPTIONS sub-pages (Controller, Sound, Language, Load & Save),
+Story Mode intro to first brawl, Pause Menu, one save slot write and load
+message, and the launcher window. No human has confirmed feel, audio, or
+long-session stability.

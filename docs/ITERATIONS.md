@@ -70,3 +70,65 @@
   the 500 s 60 Hz target), 17,695 new pictures in 30,000 refreshes.
 - `docs/PERF_BASELINE.md` was corrected; no renderer or widescreen conclusion
   is drawn from the invalid state runs.
+
+## Iteration 6 - P0 real-time pacing baseline and gate table
+
+- Added `docs/PORT_GOALS.md` with the G1-G5 table, evidence and next gaps.
+- Added `tools/realtime_report.py` (frame-log p50/p95/p99, late/missed
+  intervals, game-picture cadence from `PS2_WAIT_STATS`, per-segment) and
+  `tools/rtbench.py` (windowed boot->brawl real-time runner).
+- Real-time windowed 1x D3D12 run (30,000 frames from boot): first brawl
+  frames 27301-30000 hold 59.94 fps, p50/p95/p99 16.68/16.73/16.74 ms, worst
+  16.91 ms, 0 late intervals, 60.16 native pictures/s (ratio 1.00), 60.00
+  presented/s, 0 skipped. Cutscene section is natively ~30 pictures/s
+  (31.07 flips/s); menus ~59 pictures/s. Boot had 14/2999 intervals >33 ms
+  during startup. Details in `docs/PERF_BASELINE.md`.
+- Audio device log: 500.50 s played in 501.04 s, 0 queue-dry, 0 dropped
+  samples; stretcher reports 8.23 s stretched (slowest x5.00) - investigate
+  under G4.
+- Note: desktop `CopyFromScreen` screenshots grabbed the user's other windows
+  and were deleted; use runtime frame capture for scene proof.
+
+## Iteration 7 - P1 one-click Play.cmd, disc validation, release docs/guards
+
+- Added `Play.cmd` (first-run disc picker -> `tools/build.sh` -> launcher; later
+  runs open launcher; drag/drop or `--rebuild` accepted).
+- Launcher: reads `SYSTEM.CNF` from ISO9660 `.iso` and verifies `SLUS_200.69`
+  before PLAY, always uses the picked disc (no silent fallback to local
+  `disc.iso`), shows verified/wrong/archive/missing status, single-instance
+  mutex, and `--selftest` (synthetic ISO: verified/wrong serial/archive/missing
+  cases pass; `--check-disc` on the retail working image returns
+  `Verified: The Bouncer (USA), SLUS-20069.`).
+- Added `docs/PLAYTEST.md`, `docs/PORT_GOALS.md` updates, issue templates,
+  README controls/settings/saves/known-issues/reporting/art-policy sections,
+  screenshots exclusion in LICENSE, and private-path/e-mail check in
+  `tools/check_repo.py`.
+- Removed the private Downloads path from current `docs/FINDINGS.md`; old
+  history blobs still contain it and need owner-approved history rewrite
+  before a public push.
+- Fixed `patches/0001-pc-settings-overlay.patch` encoding from UTF-16LE BOM
+  (which made `git apply` say "No valid patches") to UTF-8 LF; forward check
+  against clean `ps2-native-recomp` `host/quickmenu.cpp` and reverse check on
+  the working copy both pass. `.gitattributes` keeps `*.patch` LF.
+- CI now compiles `tools/realtime_report.py`/`rtbench.py`, builds the launcher
+  and runs its selftest. `docs/PORT_GOALS.md` remains the gate tracker.
+
+## Iteration 8 - P0 4x failure, fast state route, save-resume route
+
+- Real-time 4x run (34,500 frames from boot, D3D12) failed G1: gameplay
+  7200 frames at 20.28 fps, p50/p99 49.44/57.21 ms, window thread busy 100%,
+  emulation waits 42.64 ms/frame for present. 3x state test ~41.9 fps; 1x/2x
+  hold ~60 fps. `PS2_GPU_HW=1` wide Vulkan ~21.8 fps (208M px write-backs);
+  Vulkan painter ~19 fps; strips worse; submit thread no change;
+  `PS2_GPU_SKIP=raster` diagnostic 60.35 fps. 4x is raster/compute-bound.
+- Captured a fresh headless state at frame 28600 (`work/g1_brawl.state`);
+  loading to frame 28700 shows the brawl HUD/enemy (unlike the old bad
+  `work/gameplay.state`). `rtbench.py --load-state` now drives fast brawl
+  comparisons.
+- Scripted title LOAD GAME route: START at 3500, Cross at 4200, Down at 4550
+  (LOAD GAME selected), Cross at 4900, Cross at 5200 (ensure card SLOT 1).
+  `bouncer.ps2` reports no save data for the title; a copy of `testcard.ps2`
+  shows save slot `01` with Play Time `0:02`, Clear `0`. Confirmation/loading
+  was not reached yet; save-resume remains open under G4.
+- Launcher gained save-card backup before/after runs (newest 30 in
+  `saves-backup/`); rebuilt and selftest still passes.

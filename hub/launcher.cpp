@@ -8,9 +8,15 @@
 #include <windows.h>
 #include <commdlg.h>
 #include <gdiplus.h>
+#include <shellapi.h>
 #include <xinput.h>
 #include <algorithm>
 #include <cmath>
+#include <cctype>
+#include <cstdint>
+#include <cstdio>
+#include <cstring>
+#include <cwctype>
 #include <fstream>
 #include <string>
 #include <vector>
@@ -28,7 +34,8 @@ static bool g_fullscreen = false, g_wide = false, g_settings = false;
 static int g_hover = -1;
 static int g_focus = 0;
 static WORD g_padPrev = 0;
-static std::wstring g_disc, g_status;
+static std::wstring g_disc, g_status, g_discStatus;
+static bool g_discOk = false;
 static RECT g_playRc, g_setRc, g_quitRc;
 static RECT g_optRc[2];
 static RECT g_resRc[4];
@@ -53,6 +60,99 @@ static std::wstring widen(const std::string &s) {
 }
 static std::wstring defaultDisc() { return g_base + L"\\ps2-native-recomp\\games\\bouncer\\disc.iso"; }
 static std::wstring keysIniPath() { return g_base + L"\\ps2-native-recomp\\games\\bouncer\\keys.ini"; }
+
+// --- Disc identification (content, not file name) ---------------------------
+// Reads SYSTEM.CNF from a plain 2048-byte-sector ISO9660 image and checks for
+// the USA The Bouncer boot program serial. Archives are built by Play.cmd and
+// the resulting games/bouncer/disc.iso is picked/runs here.
+static std::uint32_t le32(const unsigned char *p) {
+    return (std::uint32_t)p[0] | ((std::uint32_t)p[1] << 8) | ((std::uint32_t)p[2] << 16) | ((std::uint32_t)p[3] << 24);
+}
+static bool readAt(std::FILE *f, std::uint64_t off, void *buf, std::size_t n) {
+    if (_fseeki64(f, (__int64)off, SEEK_SET) != 0) return false;
+    return std::fread(buf, 1, n, f) == n;
+}
+static bool endsWithIso(const std::wstring &p) {
+    if (p.size() < 4) return false;
+    std::wstring e = p.substr(p.size() - 4);
+    for (auto &c : e) c = (wchar_t)std::towlower(c);
+    return e == L".iso";
+}
+static void backupCard() {
+    std::wstring card = g_base + L"\\ps2-native-recomp\\games\\bouncer\\bouncer.ps2";
+    if (!exists(card)) return;
+    std::wstring dir = g_base + L"\\saves-backup";
+    CreateDirectoryW(dir.c_str(), nullptr);
+    SYSTEMTIME st{}; GetLocalTime(&st);
+    wchar_t name[128];
+    swprintf(name, 128, L"%ls\\bouncer-%04u%02u%02u-%02u%02u%02u-%llu.ps2", dir.c_str(), st.wYear, st.wMonth, st.wDay,
+             st.wHour, st.wMinute, st.wSecond, (unsigned long long)(GetTickCount64() % 1000000));
+    CopyFileW(card.c_str(), name, TRUE);
+    // Keep the newest 30 backups, delete only files matching our own backup name.
+    std::vector<std::wstring> files;
+    WIN32_FIND_DATAW fd{};
+    HANDLE h = FindFirstFileW((dir + L"\\bouncer-*.ps2").c_str(), &fd);
+    if (h != INVALID_HANDLE_VALUE) {
+        do files.push_back(fd.cFileName); while (FindNextFileW(h, &fd));
+        FindClose(h);
+    }
+    std::sort(files.begin(), files.end(), [](const std::wstring &a, const std::wstring &b) { return a > b; });
+    for (std::size_t i = 30; i < files.size(); ++i) DeleteFileW((dir + L"\\" + files[i]).c_str());
+}
+static bool endsWithArchive(const std::wstring &p) {
+    if (p.size() < 4) return false;
+    std::wstring e = p.substr(p.size() - 4);
+    for (auto &c : e) c = (wchar_t)std::towlower(c);
+    return e == L".zip" || e == L".7z";
+}
+static std::wstring validateDisc(const std::wstring &path) {
+    if (endsWithArchive(path)) return L"Please pick an extracted .iso image. Use Play.cmd to build directly from a .zip or .7z archive.";
+    if (!exists(path)) return L"Disc image not found.";
+    if (!endsWithIso(path)) return L"Please pick an extracted .iso image. Use Play.cmd to build directly from a .zip or .7z archive.";
+    std::FILE *f = _wfopen(path.c_str(), L"rb");
+    if (!f) return L"Could not open the disc image.";
+    unsigned char pvd[2048];
+    if (!readAt(f, 16ull * 2048ull, pvd, sizeof pvd) || std::memcmp(pvd + 1, "CD001", 5) != 0) {
+        std::fclose(f); return L"Not a PS2 DVD ISO9660 image (no primary volume descriptor).";
+    }
+    const std::uint32_t rootLba = le32(pvd + 156 + 2), rootLen = std::min<std::uint32_t>(le32(pvd + 156 + 10), 65536);
+    if (!rootLba || rootLen < 34) { std::fclose(f); return L"Disc directory is unreadable."; }
+    std::vector<unsigned char> dir(rootLen);
+    if (!readAt(f, (std::uint64_t)rootLba * 2048ull, dir.data(), dir.size())) {
+        std::fclose(f); return L"Could not read the disc directory.";
+    }
+    std::uint32_t sysLba = 0, sysLen = 0;
+    for (std::size_t off = 0; off + 34 <= dir.size();) {
+        const std::uint32_t recLen = dir[off];
+        if (!recLen) { off = (off / 2048 + 1) * 2048; continue; }
+        if (off + recLen > dir.size()) break;
+        const std::size_t nameLen = dir[off + 32];
+        if (nameLen && off + 33 + nameLen <= off + recLen) {
+            std::string name((const char *)&dir[off + 33], nameLen);
+            std::size_t semi = name.find(';');
+            if (semi != std::string::npos) name.resize(semi);
+            std::wstring wn(name.begin(), name.end());
+            for (auto &c : wn) c = (wchar_t)std::towupper(c);
+            if (wn == L"SYSTEM.CNF") {
+                sysLba = le32(&dir[off + 2]); sysLen = std::max<std::uint32_t>(le32(&dir[off + 10]), 1);
+                break;
+            }
+        }
+        off += recLen;
+    }
+    if (!sysLba || sysLen > 65536) { std::fclose(f); return L"SYSTEM.CNF not found (not a PlayStation 2 disc, or a truncated image)."; }
+    std::vector<unsigned char> cnf(sysLen);
+    if (!readAt(f, (std::uint64_t)sysLba * 2048ull, cnf.data(), cnf.size())) {
+        std::fclose(f); return L"Could not read SYSTEM.CNF.";
+    }
+    std::fclose(f);
+    std::string text((const char *)cnf.data(), cnf.size());
+    for (auto &c : text) c = (char)std::toupper((unsigned char)c);
+    if (text.find("SLUS_200.69") != std::string::npos) return L"Verified: The Bouncer (USA), SLUS-20069.";
+    if (text.find("BOOT2") == std::string::npos && text.find("BOOT =") == std::string::npos)
+        return L"SYSTEM.CNF has no PlayStation boot entry.";
+    return L"Wrong disc: this is not The Bouncer (USA), SLUS-20069.";
+}
 
 // The toolkit's runtime reads resolution, picture look, 2D sharpness and key
 // bindings from games/bouncer/keys.ini. The launcher writes its resolution
@@ -83,6 +183,10 @@ static void writeKeysScale(int scale) {
     for (const auto &line : lines) f << line << "\n";
 }
 
+static void refreshDiscStatus() {
+    g_discStatus = g_disc.empty() ? L"No disc selected." : validateDisc(g_disc);
+    g_discOk = g_discStatus.rfind(L"Verified:", 0) == 0;
+}
 static void loadIni() {
     g_ini = g_base + L"\\launcher.ini";
     std::ifstream f(narrow(g_ini));
@@ -97,7 +201,8 @@ static void loadIni() {
     }
     int ks = readKeysScale();
     if (ks >= 1 && ks <= 4) g_scale = ks;
-    if (g_disc.empty() || !exists(g_disc)) g_disc = defaultDisc();
+    if (g_disc.empty() && exists(defaultDisc())) g_disc = defaultDisc();
+    refreshDiscStatus();
 }
 static void saveIni() {
     std::ofstream f(narrow(g_ini), std::ios::trunc);
@@ -109,22 +214,30 @@ static void saveIni() {
 static void pickDisc() {
     wchar_t buf[MAX_PATH] = L"";
     if (!g_disc.empty()) wcsncpy_s(buf, g_disc.c_str(), _TRUNCATE);
-    OPENFILENAMEW of{}; of.lStructSize = sizeof(of); of.hwndOwner = g_hwnd; of.lpstrFilter = L"The Bouncer disc image (*.iso;*.zip;*.7z)\0*.iso;*.zip;*.7z\0All files\0*.*\0";
-    of.lpstrFile = buf; of.nMaxFile = MAX_PATH; of.lpstrTitle = L"Choose your own The Bouncer (USA) disc image";
+    OPENFILENAMEW of{}; of.lStructSize = sizeof(of); of.hwndOwner = g_hwnd; of.lpstrFilter = L"The Bouncer USA disc image (*.iso)\0*.iso\0All files\0*.*\0";
+    of.lpstrFile = buf; of.nMaxFile = MAX_PATH; of.lpstrTitle = L"Choose your own The Bouncer (USA) SLUS-20069 .iso (use Play.cmd for .zip/.7z)";
     of.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST;
-    if (GetOpenFileNameW(&of)) { g_disc = buf; saveIni(); }
+    if (GetOpenFileNameW(&of)) { g_disc = buf; saveIni(); refreshDiscStatus(); }
 }
 
 static bool launchGame() {
     std::wstring exe = g_base + L"\\ps2-native-recomp\\build\\native-bouncer\\ps2run.exe";
     if (!exists(exe)) {
-        MessageBoxW(g_hwnd, L"The game has not been built yet.\n\nRun tools/build.sh with your own The Bouncer (USA) ISO first, then open this launcher again.", L"The Bouncer — Recompiled", MB_ICONINFORMATION);
+        MessageBoxW(g_hwnd, L"The game has not been built yet.\n\nDouble-click Play.cmd with your own The Bouncer (USA) disc, or run tools/build.sh in Git Bash, then open this launcher again.", L"The Bouncer - Recompiled", MB_ICONINFORMATION);
         return false;
     }
-    if (g_disc.empty() || !exists(g_disc)) { pickDisc(); if (g_disc.empty() || !exists(g_disc)) return false; }
-    // If the toolkit's prepared disc copy exists, it is the safest default when the user's selected image moved.
-    std::wstring discArg = exists(defaultDisc()) ? defaultDisc() : g_disc;
-    if (!exists(discArg)) discArg = g_disc;
+    refreshDiscStatus();
+    if (!g_discOk) {
+        pickDisc();
+        refreshDiscStatus();
+        if (!g_discOk) {
+            std::wstring why = g_discStatus + L"\n\nPick your own The Bouncer (USA, SLUS-20069) .iso. For a .zip or .7z archive, use Play.cmd.";
+            MessageBoxW(g_hwnd, why.c_str(), L"The Bouncer - Recompiled", MB_ICONWARNING);
+            return false;
+        }
+    }
+    // Always use the disc the player picked; never silently replace it with another copy.
+    std::wstring discArg = g_disc;
     std::wstring cmd = L"\"" + exe + L"\" games/bouncer/disc/SLUS_200.69 --disc \"" + discArg +
         L"\" " + (g_fullscreen ? L"--fullscreen" : L"--window") + L" --game-dir games/bouncer --memcard games/bouncer/bouncer.ps2";
     if (g_wide) cmd += L" --widescreen";
@@ -133,15 +246,17 @@ static bool launchGame() {
     writeKeysScale(g_scale);
     SetEnvironmentVariableW(L"PS2_SCALE", nullptr);
     SetEnvironmentVariableW(L"PS2_WINDOW_TITLE", L"The Bouncer");
+    backupCard();
     STARTUPINFOW si{}; si.cb = sizeof(si); PROCESS_INFORMATION pi{};
     std::wstring wd = g_base + L"\\ps2-native-recomp";
     std::vector<wchar_t> mutableCmd(cmd.begin(), cmd.end()); mutableCmd.push_back(0);
     if (!CreateProcessW(exe.c_str(), mutableCmd.data(), nullptr, nullptr, FALSE, CREATE_NEW_PROCESS_GROUP, nullptr, wd.c_str(), &si, &pi)) {
-        MessageBoxW(g_hwnd, L"Could not start ps2run.exe.", L"The Bouncer — Recompiled", MB_ICONERROR); return false;
+        MessageBoxW(g_hwnd, L"Could not start ps2run.exe.", L"The Bouncer - Recompiled", MB_ICONERROR); return false;
     }
     ShowWindow(g_hwnd, SW_HIDE);
     WaitForSingleObject(pi.hProcess, INFINITE);
     CloseHandle(pi.hThread); CloseHandle(pi.hProcess);
+    backupCard();
     ShowWindow(g_hwnd, SW_SHOW); SetForegroundWindow(g_hwnd);
     return true;
 }
@@ -225,11 +340,12 @@ static void draw(Graphics &g) {
             centered(g, label, rc, primary ? 20 : 16, primary ? Color(255, 255, 255, 255) : Color(255, 226, 232, 242), FontStyleBold);
         };
         button(g_playRc, L"PLAY", true, 0); button(g_setRc, L"SETTINGS", false, 1); button(g_quitRc, L"QUIT", false, 2);
-        text(g, L"Disc", 600, 486, 13, Color(255, 120, 136, 160), FontStyleBold);
-        std::wstring d = g_disc; if (d.size() > 48) d = L"…" + d.substr(d.size() - 47);
-        text(g, d.c_str(), 600, 506, 12, Color(255, 190, 200, 214));
-        text(g, L"Memory card: games\\bouncer\\bouncer.ps2", 600, 540, 12, Color(255, 120, 136, 160));
-        text(g, L"Enter / click PLAY to start  ·  S settings  ·  Esc quit", 600, 582, 12, Color(255, 92, 108, 132));
+        text(g, L"Disc", 600, 482, 13, Color(255, 120, 136, 160), FontStyleBold);
+        std::wstring d = g_disc; if (d.size() > 48) d = L"..." + d.substr(d.size() - 45);
+        text(g, d.c_str(), 600, 500, 12, Color(255, 190, 200, 214));
+        text(g, g_discStatus.c_str(), 600, 519, 12, g_discOk ? Color(255, 120, 240, 180) : Color(255, 255, 130, 130), FontStyleBold);
+        text(g, L"Memory card: games\\bouncer\\bouncer.ps2", 600, 544, 12, Color(255, 120, 136, 160));
+        text(g, L"Enter / click PLAY to start  -  S settings  -  Esc quit", 600, 582, 12, Color(255, 92, 108, 132));
     } else {
         text(g, L"SETTINGS", 600, 118, 26, Color(255, 232, 236, 242), FontStyleBold, L"Bahnschrift");
         text(g, L"Display", 600, 170, 13, Color(255, 196, 36, 48), FontStyleBold);
@@ -345,7 +461,54 @@ static LRESULT CALLBACK proc(HWND h, UINT m, WPARAM w, LPARAM l) {
     return DefWindowProcW(h, m, w, l);
 }
 
-int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show) {
+// --selftest [report.txt]: no window, no game data needed. Builds a tiny synthetic
+// ISO9660 image in %TEMP%, checks the disc content validator accepts a USA
+// SLUS_200.69 SYSTEM.CNF and rejects wrong serials/archives/missing files.
+static bool run_selftest(const std::wstring &reportPath) {
+    wchar_t tmp[MAX_PATH], iso[MAX_PATH];
+    GetTempPathW(MAX_PATH, tmp);
+    swprintf(iso, MAX_PATH, L"%lsbouncer_selftest_%lu.iso", tmp, (unsigned long)GetCurrentProcessId());
+    auto be32 = [](unsigned char *p, std::uint32_t v) { p[0] = (unsigned char)(v >> 24); p[1] = (unsigned char)(v >> 16); p[2] = (unsigned char)(v >> 8); p[3] = (unsigned char)v; };
+    auto le32w = [](unsigned char *p, std::uint32_t v) { p[0] = (unsigned char)v; p[1] = (unsigned char)(v >> 8); p[2] = (unsigned char)(v >> 16); p[3] = (unsigned char)(v >> 24); };
+    auto both32 = [&](unsigned char *p, std::uint32_t v) { le32w(p, v); be32(p + 4, v); };
+    auto makeIso = [&](const char *bootSerial) {
+        std::vector<unsigned char> img(20 * 2048, 0);
+        unsigned char *pvd = &img[16 * 2048];
+        pvd[0] = 1; std::memcpy(pvd + 1, "CD001", 5); pvd[6] = 1;
+        unsigned char *root = pvd + 156;
+        root[0] = 34; both32(root + 2, 17); both32(root + 10, 2048); root[25] = 2;
+        both32(root + 28, 1); root[32] = 1; root[33] = 0;
+        unsigned char *ent = &img[17 * 2048];
+        const char *name = "SYSTEM.CNF;1";
+        const std::uint32_t nameLen = 12, recLen = 46;
+        ent[0] = (unsigned char)recLen; both32(ent + 2, 18);
+        std::string cnf = std::string("BOOT2 = cdrom0:\\") + bootSerial + ";1\r\nVER = 1.00\r\nVMODE = NTSC\r\n";
+        both32(ent + 10, (std::uint32_t)cnf.size()); ent[25] = 0; both32(ent + 28, 1); ent[32] = (unsigned char)nameLen;
+        std::memcpy(ent + 33, name, nameLen);
+        std::memcpy(&img[18 * 2048], cnf.data(), cnf.size());
+        FILE *f = _wfopen(iso, L"wb");
+        if (!f) return false;
+        bool ok = std::fwrite(img.data(), 1, img.size(), f) == img.size();
+        std::fclose(f);
+        return ok;
+    };
+    bool ok = makeIso("SLUS_200.69");
+    const std::wstring good = ok ? validateDisc(iso) : L"(could not create test image)";
+    ok = ok && good.find(L"Verified:") == 0;
+    ok = ok && makeIso("SLUS_999.99");
+    const std::wstring wrong = ok ? validateDisc(iso) : L"(could not create test image)";
+    ok = ok && wrong.find(L"Wrong disc:") == 0;
+    _wremove(iso);
+    ok = ok && validateDisc(L"missing.iso").find(L"not found") != std::wstring::npos;
+    ok = ok && validateDisc(L"archive.zip").find(L"Play.cmd") != std::wstring::npos;
+    std::string out = std::string("selftest ") + (ok ? "ok" : "FAILED") + "\nverified_case: " + narrow(good) +
+        "\nwrong_serial_case: " + narrow(wrong) + "\n";
+    std::ofstream f(narrow(reportPath), std::ios::trunc);
+    f << out;
+    return ok;
+}
+
+int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmdLine, int show) {
     // Per-monitor DPI awareness v2 so the launcher is drawn at native pixels on 4K/high-DPI displays.
     if (HMODULE u = GetModuleHandleW(L"user32.dll")) {
         typedef BOOL (WINAPI *SetDpiCtxFn)(HANDLE);
@@ -353,9 +516,43 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show) {
         if (setCtx) setCtx(reinterpret_cast<HANDLE>(-4)); else SetProcessDPIAware();
     }
     g_inst = inst; g_base = exeDir();
+    if (cmdLine) {
+        int argc = 0;
+        PWSTR *argv = CommandLineToArgvW(cmdLine, &argc);
+        if (argv) {
+            for (int i = 0; i < argc; ++i) {
+                if (wcscmp(argv[i], L"--selftest") == 0) {
+                    std::wstring report = (i + 1 < argc) ? std::wstring(argv[i + 1]) : L"selftest.txt";
+                    bool ok = run_selftest(report);
+                    LocalFree(argv);
+                    return ok ? 0 : 1;
+                }
+                if (wcscmp(argv[i], L"--check-disc") == 0 && i + 2 < argc) {
+                    std::wstring status = validateDisc(argv[i + 1]);
+                    std::ofstream f(narrow(argv[i + 2]), std::ios::trunc);
+                    f << narrow(status) << "\n";
+                    bool ok = status.rfind(L"Verified:", 0) == 0;
+                    LocalFree(argv);
+                    return ok ? 0 : 1;
+                }
+            }
+            LocalFree(argv);
+        }
+    }
     GdiplusStartupInput si; GdiplusStartup(&g_gdiplusToken, &si, nullptr);
-    loadIni(); g_disc = g_disc; // may point to default disc.iso
-    if (!exists(g_disc)) g_disc = defaultDisc();
+    loadIni();
+    // One launcher per install folder (keyed by its path).
+    std::uint64_t h = 1469598103934665603ull;
+    for (wchar_t c : g_base) { h ^= (std::uint64_t)c; h *= 1099511628211ull; }
+    wchar_t mutexName[96];
+    swprintf(mutexName, 96, L"Local\\TheBouncerRecompLauncher_%016llx", (unsigned long long)h);
+    HANDLE one = CreateMutexW(nullptr, TRUE, mutexName);
+    if (one && GetLastError() == ERROR_ALREADY_EXISTS) {
+        if (HWND old = FindWindowW(L"TheBouncerRecompLauncher", nullptr)) { ShowWindow(old, SW_RESTORE); SetForegroundWindow(old); }
+        if (one) CloseHandle(one);
+        GdiplusShutdown(g_gdiplusToken);
+        return 0;
+    }
     WNDCLASSW wc{}; wc.lpfnWndProc = proc; wc.hInstance = inst; wc.lpszClassName = L"TheBouncerRecompLauncher"; wc.hCursor = LoadCursor(nullptr, IDC_ARROW);
     wc.hbrBackground = (HBRUSH)GetStockObject(BLACK_BRUSH); RegisterClassW(&wc);
     RECT r{ 0, 0, W, H }; DWORD style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX;

@@ -1,0 +1,58 @@
+name: Install or build problem
+description: The build script, toolkit setup or launcher could not get to the game.
+title: "[install] "
+labels: ["install"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Do not attach a disc image, BIOS dump, game executable, generated C++ or memory card.
+  - type: input
+    id: version
+    attributes:
+      label: Project version / commit
+      placeholder: VERSION value or git commit hash
+    validations:
+      required: true
+  - type: dropdown
+    id: stage
+    attributes:
+      label: Where did it fail?
+      options:
+        - Git clone / submodule
+        - Toolkit setup (download or build tools)
+        - Disc extraction / translation
+        - Compiling ps2run.exe
+        - Building the launcher
+        - Starting the launcher
+        - Launcher PLAY button
+        - Other
+    validations:
+      required: true
+  - type: input
+    id: disc
+    attributes:
+      label: Disc format and region (no upload)
+      placeholder: USA SLUS-20069 .iso, .zip or .7z; or other region
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: Include the exact command or button, the error message and what you expected.
+    validations:
+      required: true
+  - type: textarea
+    id: env
+    attributes:
+      label: Environment
+      description: Windows version, GPU/vendor if known, Python version, Git Bash version, free disk space, install path.
+    validations:
+      required: true
+  - type: textarea
+    id: log
+    attributes:
+      label: Relevant log tail
+      description: Paste the last ~50 lines of the build output or the newest file in ps2-native-recomp/games/bouncer/logs/ if the game started. Remove private paths first.
+      render: text

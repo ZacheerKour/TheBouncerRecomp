@@ -8,13 +8,18 @@ This repository contains **no game code, no game data and no BIOS**. The
 recompiled C++ and built game program are generated on your own machine from
 **your own disc** and are ignored by git.
 
-> Status: playable early build. The port builds from the retail disc, boots
-> natively (Direct3D 12 / Vulkan), reaches the title, main menu, the game's
-> own OPTIONS pages, starts Story Mode, reaches gameplay, opens the Pause
-> Menu, and saves/loads through the game's memory-card flow on a scratch card.
-> The custom launcher (`TheBouncerRecomp.exe`) is built. PC Settings inside the
-> game's Options menu is not implemented yet. See
-> [docs/FINDINGS.md](docs/FINDINGS.md).
+> Status (2026-12-15): playable early build. The port builds from the retail
+> disc, boots natively (Direct3D 12 / Vulkan), reaches the title, main menu,
+> the game's own OPTIONS pages, starts Story Mode, reaches gameplay, opens the
+> Pause Menu, and saves/loads through the game's memory-card flow on a scratch
+> card. The custom launcher (`TheBouncerRecomp.exe`) is built. PC Settings
+> inside the game's own Options menu is **not** implemented yet; only the
+> host-drawn F1 overlay exists. See [docs/FINDINGS.md](docs/FINDINGS.md) and
+> the gate table in [docs/PORT_GOALS.md](docs/PORT_GOALS.md).
+>
+> All gameplay checks so far are **scripted pad runs**, not a human
+> play-through. Real-time 60 fps pacing, audio quality and a clean-clone build
+> are still open gates.
 
 ## Requirements
 
@@ -22,6 +27,7 @@ recompiled C++ and built game program are generated on your own machine from
 - A graphics card with Direct3D 12 or Vulkan
 - Your own copy of *The Bouncer* (USA, SLUS-20069) as an `.iso` (or `.zip`/`.7z`
   holding an `.iso`). The disc is never copied into this repository.
+- Disk space: about 3 GB for the disc image and local build output.
 
 The toolkit's Windows build tools (LLVM-MinGW, CMake, Ninja, ccache, Python,
 BusyBox) download once into `ps2-native-recomp/tools/portable` the first time
@@ -29,7 +35,13 @@ you build.
 
 ## Build and play
 
-From Git Bash in the repository root:
+The easiest route is to double-click **`Play.cmd`** in the repository root.
+On the first run it opens a file picker for your own disc (`.iso`, `.zip` or
+`.7z`), runs the build in Git Bash, and then opens the launcher. Later runs
+open the launcher directly. You can also drag a disc onto `Play.cmd` or run
+`Play.cmd --rebuild <disc>`.
+
+The same build from Git Bash in the repository root:
 
 ```bash
 git submodule update --init ps2-native-recomp
@@ -44,7 +56,11 @@ bash tools/build.sh "/c/path/to/your/Bouncer, The (USA) (En,Ja).iso"
    C++ (anything the first pass did not see is translated on first use and
    cached for next time);
 3. builds the native runner `ps2-native-recomp/build/native-bouncer/ps2run.exe`
-   and the launcher.
+   and the launcher `TheBouncerRecomp.exe`.
+
+`Play.cmd` wraps the same build and then starts the launcher. Requirements:
+Git Bash, Python 3, and your own disc. The build takes a while on the first
+run while the portable toolchain is downloaded and the game is translated.
 
 For quick development without the launcher, the built game runs directly:
 
@@ -55,17 +71,100 @@ cd ps2-native-recomp
   --memcard games/bouncer/bouncer.ps2
 ```
 
+## Controls
+
+Default keyboard and mouse bindings (from `games/bouncer/keys.ini`, editable
+in that file or through the F1 overlay's Controls page):
+
+| Action | Default |
+|---|---|
+| D-pad | Arrow keys |
+| Left stick | `W` `A` `S` `D` |
+| Right stick | `I` `J` `K` `L` |
+| Cross / Circle / Square / Triangle | `Space` or `Enter` / `E` or Middle Mouse / Left Mouse / Right Mouse |
+| L1 / R1 / L2 / R2 | `Left Shift` or Mouse X2 / `F` / `Q` / `R` |
+| L3 / R3 | `X` / `C` |
+| Start / Select | `Esc` / `Tab` or `Backspace` |
+| Fullscreen | `F11` (also in the launcher) |
+| Quick menu (interim PC Settings overlay) | `F1`; on a controller hold Select then Start |
+| Picture look | `F2` |
+| Quick save / Quick load | `F5` / `F8` |
+
+The launcher supports mouse, arrow keys, Enter, `S` (settings), Esc and XInput
+gamepads (D-pad, A, B). Gamepad navigation in the launcher was compiled but
+has not been exercised with a physical pad yet.
+
+## Settings and performance
+
+- Launcher `SETTINGS`: Fullscreen, Widescreen 16:9, and internal render scale
+  1x–4x. These are saved in `launcher.ini`; the resolution choice is also
+  written to `games/bouncer/keys.ini`, which the runtime uses as the source of
+  truth for `scale`.
+- F1 overlay: interim **PC SETTINGS** grouping for System, Display and Controls
+  rows (resolution, picture look, 2D text sharpness, overscan, fullscreen,
+  keys, quick save/load, quit). It is host-drawn over the paused game, **not**
+  drawn by the game's own menu engine.
+- 60 fps: not yet passed. No 60 fps patch or interpolation is enabled. The
+  game's native per-scene picture rate and real-time pacing are being measured
+  (see [docs/PERF_BASELINE.md](docs/PERF_BASELINE.md) and
+  [docs/PORT_GOALS.md](docs/PORT_GOALS.md)).
+- Widescreen 16:9 is exposed as a flag, but gameplay, HUD, menus and movies
+  have not been verified at 16:9/21:9.
+
+## Saves
+
+- The game's own memory-card file is `ps2-native-recomp/games/bouncer/bouncer.ps2`
+  (8 MB, created formatted by `tools/build.sh` if missing). It is scratch/test
+  data and ignored by git.
+- The tested flow is Options → `LOAD & SAVE` → `SAVE` → `SLOT 1` → save area
+  `01`, which shows `Saving complete.`; `LOAD` of slot `01` shows
+  `Loading complete.` but resuming gameplay from that loaded save is still
+  unverified.
+- When started from the launcher, `bouncer.ps2` is copied before launch and
+  after exit to `saves-backup/` (newest 30 kept); direct `ps2run` runs do not
+  back up the card.
+
+## Known issues and reporting
+
+Known issues are tracked honestly in [docs/PORT_GOALS.md](docs/PORT_GOALS.md)
+and [docs/FINDINGS.md](docs/FINDINGS.md). The main ones are:
+
+- PC Settings is not in the game's own Options/Pause menu; only the F1
+  overlay exists.
+- `Play.cmd` has not yet been verified on a clean clone in a path with spaces
+  or accents, and the launcher itself has no setup/progress screen beyond the
+  wrapper.
+- Real-time 60 fps, audio output, full-save resume and a long human play
+  session are unverified.
+- The source history still contains one old documentation path with the
+  developer's Windows user name; rewriting history needs owner approval
+  before any public push.
+
+For a bug report, use the GitHub issue templates and attach the newest log
+from `ps2-native-recomp/games/bouncer/logs/` plus your GPU, driver, Windows
+version, renderer and settings. Do not attach the disc image, BIOS, game
+executable or memory card.
+
+## Screenshots and game art
+
+`docs/screenshots/` contains gameplay captures taken from the developer's own
+disc for documentation. They are game art, not original project code, and are
+**not** covered by the MIT licence; replace or remove them if you redistribute
+the repository without permission to show that art. The launcher can use a
+player-supplied `launcher-art.png` beside the executable, otherwise it falls
+back to `docs/screenshots/title-main-menu.png`.
+
 ## How this project is organised
 
 - `ps2-native-recomp/` — pinned toolkit submodule (MIT). Its `games/bouncer/`,
   `generated/bouncer/`, `build/`, `tools/` and `third_party/` folders stay
   local (git-ignored).
 - `patches/` — our changes to the toolkit, applied by `tools/build.sh`.
-- `src/` — our game-specific code (launcher integration, PC Settings overlay).
-- `docs/` — reverse-engineering and options-menu notes, screenshots and
-  design records.
-- `tools/` — build and test scripts.
-- `bouncer-options/` — runtime patches/pnach data added for PC options.
+- `hub/` — the launcher source (`launcher.cpp`, `build.sh`).
+- `docs/` — reverse-engineering, performance and gate records, playtest pack
+  and screenshots.
+- `tools/` — build, benchmark, report and repository-guard scripts.
+- `.github/` — CI and issue templates.
 
 ## Why ps2-native-recomp
 
@@ -81,4 +180,5 @@ based on it.
 or endorsed by Square Enix, DreamFactory, Sony, or the authors of
 ps2-native-recomp. It is a free, non-commercial fan project for people who own
 the game. Our own code is MIT licensed (see `LICENSE`); see
-[THIRD_PARTY.md](THIRD_PARTY.md) for separate components.
+[THIRD_PARTY.md](THIRD_PARTY.md) for separate components. Game images in
+`docs/screenshots/` are excluded from the MIT licence.

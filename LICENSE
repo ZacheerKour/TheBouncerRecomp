@@ -20,7 +20,9 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-This repository contains only original code and documentation. It contains no
-game code, game data, BIOS, or other copyrighted material from The Bouncer.
+This repository contains no game code, game data, BIOS, or other copyrighted
+material from The Bouncer. The gameplay captures under `docs/screenshots/` are
+game art taken from the owner's own disc for documentation and are excluded
+from this MIT licence; replace or remove them if redistribution is not desired.
 PS2Recomp is a separate project under its own licence (GPL-3.0); see
 THIRD_PARTY.md.

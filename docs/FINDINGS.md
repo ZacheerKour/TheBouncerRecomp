@@ -7,9 +7,11 @@ and the launcher are not implemented yet.
 
 ## The disc
 
-- Input zip: (the developer's own disc copy)
+- Input archive: the developer's own `Bouncer The (USA) (EnJa).zip` in their
+  Downloads folder (not tracked).
 - Contains one ISO: `Bouncer, The (USA) (En,Ja).iso` (2,550,333,440 bytes, PS2
-  DVD image). Working copy: `disc/Bouncer, The (USA) (En,Ja).iso`.
+  DVD image). Local working copy: `disc/Bouncer, The (USA) (En,Ja).iso`
+  (ignored by git).
 - `SYSTEM.CNF`: `BOOT2 = cdrom0:\SLUS_200.69;1`, `VER = 1.00`, `VMODE = NTSC`.
 - Boot ELF: `SLUS_200.69`, 2,770,924 bytes, MIPS R5900 little-endian, entry
   `0x00100008`, one load segment at `0x00100000`, stripped (no `.symtab`).
@@ -125,8 +127,13 @@ The launcher is per-monitor DPI aware (v2) and exposes 1x/2x/3x/4x internal
 scale matching the runtime's 1..4 range; it uses the title/main-menu capture checked in under
 `docs/screenshots/title-main-menu.png` as its art panel (or `launcher-art.png`
 beside the exe if supplied). It launches `ps2-native-recomp`'s `ps2run.exe`
-with the disc, `--window`/`--fullscreen`, `--widescreen`, `PS2_SCALE` and the
-shared memory card path.
+with the disc, `--window`/`--fullscreen`, `--widescreen` and the shared memory
+card path, and clears any inherited `PS2_SCALE` (resolution lives in
+`keys.ini`). It validates the picked ISO by reading `SYSTEM.CNF` and checking
+for `SLUS_200.69`; `Play.cmd` provides the one-file first-run build wrapper.
+`TheBouncerRecomp.exe --selftest selftest.txt` tests the disc validator with a
+synthetic ISO and passes (`selftest ok`); `--check-disc` against the retail
+working image returns `Verified: The Bouncer (USA), SLUS-20069.`.
 
 ## What was tried before choosing the base
 
@@ -159,15 +166,23 @@ shared memory card path.
 
 - PC Settings inside the game's own Options menu is not implemented yet; only
   the host overlay above exists. The
-  player-facing menu currently has only the five original Options tiles; no
+  player-facing menu currently has only the four original Options tiles; no
   `PC SETTINGS` entry exists yet.
 - Controller Settings, Sound Settings, Language Selection, Load & Save and the
   Pause Menu have been observed; their deeper sub-pages and rebinding flows
   have not all been exercised.
 - The launcher supports mouse, keyboard (arrows, Enter, S, Esc) and XInput
-gamepad navigation (D-pad, A, B); gamepad navigation was compiled in but not
+  gamepad navigation (D-pad, A, B); gamepad navigation was compiled in but not
   exercised with a physical pad in this session. It assumes the game has
-already been built with `tools/build.sh`; `PLAY` launches `ps2run.exe`.
+  already been built with `tools/build.sh`; `PLAY` launches `ps2run.exe`.
 - No tests yet for the game's own config/save isolation against PC Settings,
   because PC Settings does not exist yet. The memory-card save flow above is
   the game's original save path and was verified only on a scratch card.
+- Save-resume route attempt (scripted, headless): title START at frame 3500,
+  Cross at 4200 (Story sub-menu), Down at 4550 (LOAD GAME), Cross at 4900,
+  Cross at 5200 (choose card SLOT 1). `bouncer.ps2` then reports no save data
+  for the title; a copy of `testcard.ps2` lists save slot `01` with Play Time
+  `0:02` and Clear `0`, but the confirmation/load step has not been reached
+  yet (Cross at 6200 did not open a prompt). Keep this under G4.
+- 4x real-time failure and fast brawl state route details are in
+  `docs/PERF_BASELINE.md` and `docs/PORT_GOALS.md`.

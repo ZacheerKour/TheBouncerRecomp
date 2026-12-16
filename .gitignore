@@ -53,6 +53,9 @@ SLUS_200.69.*
 /covers/
 /hd_cache/
 
+/selftest.txt
+/saves-backup/
+
 # --- Editor / OS ------------------------------------------------------------
 /.vs/
 /.vscode/

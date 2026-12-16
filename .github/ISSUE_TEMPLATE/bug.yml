@@ -1,0 +1,54 @@
+name: Game bug or visual problem
+description: Something is wrong in the picture, sound, controls, menus, saving or performance.
+title: "[bug] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Do not attach a disc image, BIOS dump, game executable, generated C++ or memory card.
+        Screenshots or a short clip are welcome; say whether the run was scripted or played by hand.
+  - type: input
+    id: version
+    attributes:
+      label: Project version / commit
+      placeholder: VERSION value or git commit hash
+    validations:
+      required: true
+  - type: textarea
+    id: settings
+    attributes:
+      label: Settings and launch route
+      description: Renderer (D3D12/Vulkan), render scale, fullscreen/windowed, widescreen, PS2_* variables, launcher or direct ps2run command, and what you pressed.
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened and what you expected
+      description: Include the frame or time if known, and whether it happens every time.
+    validations:
+      required: true
+  - type: textarea
+    id: hardware
+    attributes:
+      label: Hardware and driver
+      description: Windows version, CPU, GPU model, GPU driver version, audio device and display resolution/refresh rate.
+    validations:
+      required: true
+  - type: dropdown
+    id: tested_by
+    attributes:
+      label: How was this run?
+      options:
+        - Played by hand
+        - Scripted input (tools/bench.py or --press)
+        - Not sure
+    validations:
+      required: true
+  - type: textarea
+    id: log
+    attributes:
+      label: Log file
+      description: Attach or paste the newest log from ps2-native-recomp/games/bouncer/logs/. If performance, include the PS2_FRAME_LOG and realtime_report.py summary if you can. Remove private paths first.
+      render: text

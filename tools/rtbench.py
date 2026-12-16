@@ -1,0 +1,100 @@
+#!/usr/bin/env python3
+"""Run one real-time windowed ps2run session from boot and summarise pacing.
+
+  python tools/rtbench.py --scale 1 --frames 34500 --label g1_1x
+
+Writes work/<label>.log (runner stderr with [wait-stats]/[present]/[waits]),
+work/<label>_frames.csv (PS2_FRAME_LOG) and work/<label>_report.json.
+The default scripted presses follow tools/bench.py's boot -> title -> Story
+Mode -> first brawl route. Screenshots should be captured separately with the
+runtime frame capture route (see docs/PLAYTEST.md); do not use desktop grabs.
+"""
+import argparse
+import json
+import os
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+TOOLKIT = ROOT / "ps2-native-recomp"
+RUNNER = TOOLKIT / "build" / "native-bouncer" / "ps2run.exe"
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from bench import PRESS_STORY  # noqa: E402
+from realtime_report import read_frames, read_log, summarize  # noqa: E402
+
+DEFAULT_SEGMENTS = "boot:1:3000,title:3001:3390,menu:3391:4400,cutscene:4401:27000,gameplay:27300:50000"
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--scale", type=int, default=1, choices=[1, 2, 3, 4])
+    ap.add_argument("--frames", type=int, default=34500, help="absolute guest frame limit")
+    ap.add_argument("--label", default="")
+    ap.add_argument("--segments", default=None)
+    ap.add_argument("--load-state", default="", help="start from a saved state (fast gameplay-only tests)")
+    ap.add_argument("--state-frame", type=int, default=28600, help="guest frame stored in --load-state")
+    ap.add_argument("--extra-env", action="append", default=[], metavar="KEY=VALUE")
+    ap.add_argument("--timeout", type=int, default=1200)
+    a = ap.parse_args()
+    if not RUNNER.exists():
+        raise SystemExit(f"runner not built: {RUNNER}")
+    label = a.label or (f"rt_state_{a.scale}x_{a.frames}" if a.load_state else f"rt_{a.scale}x_{a.frames}")
+    log_path = ROOT / "work" / f"{label}.log"
+    frames_path = ROOT / "work" / f"{label}_frames.csv"
+    report_path = ROOT / "work" / f"{label}_report.json"
+    env = os.environ.copy()
+    for kv in a.extra_env:
+        if "=" not in kv:
+            raise SystemExit(f"--extra-env expects KEY=VALUE, got {kv!r}")
+        k, v = kv.split("=", 1)
+        env[k] = v
+    env.update({
+        "PS2_SCALE": str(a.scale),
+        "PS2_WAIT_STATS": "1",
+        "PS2_PRESENT_LOG": "1",
+        "PS2_FRAME_LOG": str(frames_path),
+        "PS2_WINDOW_TITLE": "The Bouncer",
+    })
+    args = [str(RUNNER), "games/bouncer/disc/SLUS_200.69", "--disc", "games/bouncer/disc.iso",
+            "--game-dir", "games/bouncer", "--memcard", "games/bouncer/g1_bench.ps2",
+            "--window", "--no-record", "--frames", str(a.frames)]
+    if a.load_state:
+        args += ["--load-state", str(Path(a.load_state).resolve())]
+    else:
+        for p in PRESS_STORY:
+            frame = int(p.split(":", 1)[0])
+            if frame <= a.frames:
+                args += ["--press", p]
+    segments_spec = a.segments if a.segments is not None else (
+        f"gameplay:{a.state_frame + 1}:{a.frames}" if a.load_state else DEFAULT_SEGMENTS)
+    t0 = time.perf_counter()
+    proc = subprocess.run(args, cwd=TOOLKIT, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                          text=True, errors="replace", timeout=a.timeout)
+    wall = time.perf_counter() - t0
+    log_path.write_text(proc.stderr or "", encoding="utf-8")
+    rows = read_frames(frames_path)
+    waits, presents = read_log(log_path)
+    segments = []
+    for spec in segments_spec.split(","):
+        name, start, end = spec.rsplit(":", 2)
+        segments.append(summarize(rows, waits, presents, int(start), int(end), name))
+    report = {"label": label, "scale": a.scale, "frames_requested": a.frames,
+              "load_state": a.load_state or None, "state_frame": a.state_frame if a.load_state else None,
+              "wall_s": round(wall, 3), "exit_code": proc.returncode,
+              "frames_csv": str(frames_path), "log": str(log_path),
+              "frame_rows": len(rows), "wait_stat_lines": len(waits), "present_lines": len(presents),
+              "segments": segments}
+    report_path.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+    print(f"exit={proc.returncode} wall={wall:.1f}s frames={len(rows)} -> {report_path}")
+    print(f"{'segment':12} {'frames':>6} {'fps':>7} {'p50':>7} {'p95':>7} {'p99':>7} {'worst':>8} {'late':>5} {'miss':>5} {'pics/s':>7} {'ratio':>6}")
+    for s in segments:
+        print(f"{s['name']:12} {s['frames']:6d} {s.get('fps', 0) or 0:7.2f} {s.get('p50_ms', 0) or 0:7.2f} "
+              f"{s.get('p95_ms', 0) or 0:7.2f} {s.get('p99_ms', 0) or 0:7.2f} {s.get('worst_ms', 0) or 0:8.2f} "
+              f"{s.get('late_gt_25ms', 0):5d} {s.get('missed_gt_33ms', 0):5d} "
+              f"{s.get('game_pictures_per_s', 0) or 0:7.2f} {s.get('game_pictures_ratio', 0) or 0:6.2f}")
+
+
+if __name__ == "__main__":
+    sys.exit(main())

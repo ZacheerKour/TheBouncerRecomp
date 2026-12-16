@@ -1,67 +1,156 @@
-# Performance baseline — corrected end-to-end measurement
+# Performance baseline
 
 Date: 2026-12-15
-Machine: Windows desktop, NVIDIA GeForce RTX 4070 SUPER, Direct3D 12, Release
-build (`ps2-native-recomp/build/native-bouncer/ps2run.exe`).
+Machine: Windows 11 desktop, AMD Ryzen 7 7800X3D (8 cores / 16 threads, 31 GB
+RAM), NVIDIA GeForce RTX 4070 SUPER, Direct3D 12, Release
+`ps2-native-recomp/build/native-bouncer/ps2run.exe`.
+Audio device in the real-time run: SteelSeries Sonar - Gaming (SteelSeries
+Sonar Virtual Audio Device), 96000 Hz, 8 channels; game mix 48000 Hz stereo.
 
-## Important correction
+## Why the earlier state-loaded numbers were removed
 
-An earlier version of this document reported 600-frame numbers measured from
-`work/gameplay.state` and treated them as gameplay. That was wrong: loading
+An earlier version measured 300/600 frames from `work/gameplay.state`. Loading
 that save state with the current runner returns to the **title screen**, not
-the brawl where it was recorded. The state-based numbers were removed and
-`tools/bench.py` was rewritten to measure from boot.
+the brawl where it was recorded. Those numbers were invalid and were removed.
+Headless throughput is not frame pacing and is not reported as fps.
 
-## Valid baseline: boot → title → Story Mode → opening → first brawl
+## Scripted route and scene boundaries
 
-Command used (headless, Direct3D 12, 1x scale, scripted pad presses):
+All runs use the same scripted pad route from `tools/bench.py`: START at frame
+3200, STORY MODE/Cross at 3900, NEW GAME/Cross at 4400, then Cross every 600
+frames from 5200 through 26800. Scene boundaries were identified from the
+runtime frame captures in `work/cadence/` (every 60th frame plus frames
+28801-28879, ignored by git):
 
-```powershell
-ps2run.exe games/bouncer/disc/SLUS_200.69 --disc games/bouncer/disc.iso `
-  --game-dir games/bouncer --memcard games/bouncer/bench.ps2 `
-  --frames 30000 --press 3200:start:20 --press 3900:cross:15 --press 4400:cross:15 `
-  --press 5200:cross:10 ... --press 26800:cross:10
-```
+| Segment | Guest frames | What is on screen |
+|---|---|---|
+| boot | 1-3000 | Square/DreamFactory logos, opening montage, title transition |
+| title | 3001-3390 | `Press START button` title screen |
+| menu | 3391-4400 | Main menu and Story Mode sub-menu (fades) |
+| cutscene | 4401-27000 | DFBC news, briefings, bar character scenes |
+| transition | 27001-27300 | Load/fade into the first brawl |
+| gameplay | 27301-30000 | First brawl with Sion/Volt/Kou HUD |
+| brawl steady | 27601-30000 | First brawl after the opening transition |
 
-`tools/bench.py` drives the same sequence.
+## Real-time windowed 1x run (D3D12, default look, pace off)
 
-| Metric | Value |
-|---|---:|
-| Frames run from boot | 30,000 |
-| Emulated time at 60 Hz | 500.0 s |
-| Measured wall time | **135.09 s** |
-| Host throughput vs 60 Hz real time | **3.70x** |
-| New pictures / refreshes | **17,695 / 30,000** (one every 1.70 refreshes) |
-| Picture gaps | 1 refresh: 5,529; 2 refreshes: 12,156; 3: 0; 4+: 9 |
-| Approx. pictures per emulated second | 35.3 |
+Environment: `PS2_SCALE=1`, `PS2_WAIT_STATS=1`, `PS2_PRESENT_LOG=1`,
+`PS2_FRAME_LOG=work/g1_1x_frames.csv`, `PS2_HITCH_LOG=50`,
+`PS2_WINDOW_TITLE=The Bouncer`. Command path: `ps2run.exe
+games/bouncer/disc/SLUS_200.69 --disc games/bouncer/disc.iso --game-dir
+games/bouncer --memcard games/bouncer/g1_1x.ps2 --window --no-record
+--frames 30000` plus the scripted `--press` arguments. The run took 501 s of
+audio-device time for 30,000 frames (500.5 s at 59.94 Hz).
 
-## What this tells us, and what it does not
+Summarised with `python tools/realtime_report.py` from the runner's frame log
+and `[wait-stats]`/`[present]` lines (`work/g1_1x_report.json`, local):
 
-- **Host throughput is ahead of real time on this desktop:** the headless run
-  processes 30,000 frames (500 s of emulated 60 Hz time) in 135 s, 3.70x faster
-  than real time. That is a throughput result, not a per-frame latency profile.
-- **Picture cadence is not 60 distinct pictures per 60 refreshes:** over the
-  whole run (logos, title, menus, 30 fps-style cutscenes, then gameplay) the
-  game produced 17,695 pictures in 30,000 refreshes, roughly 35 pictures/s.
-  This is dominated by cutscenes/menu cadence and must be segmented by scene;
-  it does not by itself prove the brawl runs below 60 fps or at 30 fps.
-- **Not yet measured:** real-time windowed frame-time distribution (p50/p95/
-  p99, 1% low), GPU/CPU utilization, comparison against original hardware or
-  PCSX2, later enemy-heavy combat scenes, Vulkan vs Direct3D 12 vs
-  `PS2_GPU_HW=1` under the corrected boot benchmark, and scale 2x/3x/4x costs.
-  A previous 300-frame "state" renderer comparison was invalidated with the
-  state result above and must be re-run with `tools/bench.py` from boot.
-- The windowed real-time run takes roughly 500 s + startup for 30,000 frames;
-  do not run it in short iteration loops without a faster reference harness.
+| Segment | Frames | fps | p50 ms | p95 ms | p99 ms | worst ms | >25 ms | >33 ms | game pictures/s | flips/refresh | presented/s | skipped unchanged |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| boot | 2999 | 59.45 | 16.68 | 16.75 | 17.45 | 50.49 | 19 | 14 | 34.72 | 0.58 | 35.03 | 1205 |
+| title | 390 | 59.93 | 16.69 | 16.74 | 17.73 | 19.22 | 0 | 0 | 39.50 | 0.65 | 44.02 | 96 |
+| menu | 1010 | 59.93 | 16.69 | 16.73 | 16.74 | 19.45 | 0 | 0 | 58.53 | 0.98 | 59.98 | 0 |
+| cutscene | 22600 | 59.91 | 16.68 | 16.74 | 16.81 | 84.82 | 8 | 4 | 31.07 | 0.52 | 31.07 | 10872 |
+| transition | 300 | 59.96 | 16.68 | 16.72 | 16.73 | 18.31 | 0 | 0 | 57.60 | 0.96 | 58.60 | 7 |
+| **gameplay** | 2700 | **59.94** | 16.68 | 16.73 | **16.74** | **16.91** | **0** | **0** | **60.16** | **1.00** | **60.00** | **0** |
+| **brawl steady** | 2400 | **59.94** | 16.68 | 16.73 | **16.74** | **16.91** | **0** | **0** | **60.15** | **1.00** | **59.99** | **0** |
+
+Interpretation:
+
+- **First brawl at 1x is natively 60 pictures/s and holds 59.94 presented
+  frames/s in a real-time window**, with zero intervals over 25 ms in both the
+  2700-frame gameplay window and the 2400-frame steady brawl window. The
+  emulation thread used ~12.7 ms/frame CPU on average and the drawing thread
+  was busy ~20% of the second; there is substantial headroom at 1x.
+- The long cutscene/movie section is natively **~30 pictures/s** (the runtime
+  still clocks 59.94 refreshes/s and skips unchanged repeats: ~10,872 skipped
+  over 376 s). Menus are ~60 pictures/s. Boot/title picture cadence is lower
+  during loading/fades; boot has 14 intervals over 33 ms in 2999 frames
+  (0.47%, worst 50.49 ms) around startup/shader work.
+- Game-speed evidence over this 45 s gameplay slice: frame pacing averages
+  59.94 fps (99.99% of the NTSC 59.94 field rate), the runtime reports fixed
+  NTSC frame cycles, and the audio device received 500.50 s of sound in 501.04
+  s with **0 queue-dry events and 0 dropped samples**. A full 2-minute
+  gameplay slice and an in-game clock/save Play Time readout are still needed
+  before calling G1 passed.
+- Audio caveat (not a G1 pass/fail input): the end-of-run stretcher line says
+  8.23 s of the 500.43 s of game sound was stretched (slowest tempo x5.00;
+  0.06 s at the limit), despite no queue-dry events. Investigate for G4.
+- This run did not capture live screenshots: `CopyFromScreen` grabbed the
+  user's desktop instead of the game window and was discarded. Visual proof
+  should use the runtime frame capture route from the same scripted frames
+  (see `docs/PLAYTEST.md`), not desktop grabs.
+
+## Real-time windowed 4x run and scale curve (D3D12, same scripted route)
+
+The same real-time route at `PS2_SCALE=4` (`work/g1_4x.log`, 34,500 frames,
+120 s of brawl) failed the 60 fps target:
+
+| Segment | Frames | fps | p50 ms | p95 ms | p99 ms | worst ms | >25 ms | >33 ms | game pictures/s | flips/refresh | presented/s |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| boot | 2999 | 59.65 | 16.68 | 16.75 | 16.81 | 53.29 | 13 | 8 | 34.78 | 0.58 | 35.13 |
+| title | 390 | 59.92 | 16.69 | 16.73 | 16.74 | 16.75 | 0 | 0 | 39.00 | 0.65 | 44.52 |
+| menu | 1010 | 59.94 | 16.68 | 16.73 | 16.74 | 16.93 | 0 | 0 | 58.65 | 0.98 | 59.99 |
+| cutscene | 22600 | 59.26 | 16.68 | 16.73 | 16.76 | 58.38 | 132 | 131 | 30.80 | 0.52 | 30.74 |
+| transition | 300 | 20.38 | 50.52 | 53.46 | 57.45 | 58.26 | 286 | 285 | 20.21 | 0.96 | ~20.2 |
+| **gameplay** | 7200 | **20.28** | **49.44** | **53.07** | **57.21** | **63.03** | **7189** | **7167** | **20.77** | **1.00** | **20.3** |
+| **brawl steady** | 6900 | **20.28** | 49.45 | 53.08 | 57.21 | 63.03 | 6889 | 6867 | 20.77 | 1.00 | ~20.3 |
+
+The run took 828.3 s for 34,500 frames (game time 575.5 s), and the
+`[wait-stats]` lines show the window/drawing thread busy 100%, the emulation
+thread waiting for the present **42.64 ms/frame**, `pictures in flight 3.00`,
+and CPU per frame only ~14 ms. **4x is GPU/render-bound, not guest-CPU-bound.**
+Audio log during the slow run: 575.58 s of sound in 824.66 s, 0 queue-dry, 0
+dropped, 377.26 s stretched (expected when the game itself runs below real
+time).
+
+### Fast brawl state route and renderer comparisons
+
+A new headless capture saved `work/g1_brawl.state` at guest frame 28600 from
+the real Story Mode route. Loading it and capturing guest frame 28700 shows
+the Sion/Volt/Kou brawl HUD and enemy, so state-based brawl benchmarks are
+valid again (the old `work/gameplay.state` at frame 28500 remains a bad
+capture that loads to the title screen; do not use it). Use
+`tools/rtbench.py --load-state work/g1_brawl.state --state-frame 28600
+--frames <state+frames>` for quick windowed comparisons (299 frames each,
+real-time windowed, RTX 4070 SUPER):
+
+| Variant (brawl, 299 frames) | fps | p50 ms | p99 ms | notes |
+|---|---:|---:|---:|---|
+| painter, 1x D3D12 | 60.15 | 16.63 | 16.69 | holds 60 |
+| painter, 2x D3D12 | 60.28 | 16.59 | 16.67 | holds 60 |
+| painter, 3x D3D12 | 41.90 | 24.15 | 28.84 | below 60 |
+| painter, 4x D3D12 | 20.38 | 50.01 | 57.39 | GPU-bound |
+| painter, 4x Vulkan | 18.98 | 53.05 | 60.89 | slower |
+| `PS2_GPU_HW=1` wide routing + 4x Vulkan | 21.76 | 44.02 | 60.41 | write-backs: 208M px / 299 frames |
+| 4x D3D12 + `PS2_GPU_STRIPS=1` / `=2` | 10.56 / 10.78 | 95.5 / 93.5 | 111 / 104 | much worse |
+| 4x D3D12 + `PS2_GPU_SUBMIT_THREAD=1` | 20.24 | 49.75 | 57.10 | no change |
+| 4x D3D12 diagnostic `PS2_GPU_SKIP=raster` (wrong picture) | 60.35 | 16.57 | 16.65 | confirms raster is the cost |
+
+So 1x and 2x hold 60 fps; 3x (~42 fps) and forced 4x (~20 fps) do not. The
+hardware card path is slower at 4x because it falls back/writes back large
+pictures (208M pixels in 299 frames). No existing toolkit knob fixes 4x.
+
+## Headless throughput baseline (still valid as a throughput number only)
+
+Earlier corrected headless run from boot: 30,000 frames in 135.09 s (3.70x
+the 500 s 60 Hz target), 17,695 new pictures / 30,000 refreshes (mixed
+scenes). This is useful for relative translate/draw throughput, not for frame
+pacing or G1.
 
 ## Next performance work
 
-1. Add per-scene capture markers (title, Options, cutscene, gameplay start,
-   brawl steady-state) so picture cadence and frame time are reported per
-   scene, not mixed across the whole boot.
-2. Add in-runtime frame-time logging or PresentMon capture for real-time
-   windowed runs, with p95/p99 reporting.
-3. Compare against a reference capture of the same brawl on PS2/PCSX2 to know
-   the intended picture cadence (30 or 60 pictures/s).
-4. Re-run the boot benchmark for scales 1-4 and for Vulkan / `PS2_GPU_HW=1`.
-5. Keep 60 fps a release gate only after per-scene real-time data exists.
+1. 4x painter is ~3x too slow (20 fps; raster dispatch is the cost).
+   Routes: profile/optimise the compute raster shader (shader cost, overdraw,
+   tile lists), or make Auto render scale the default so it steps 4x→3x→2x→1x
+   to hold 60 (2x holds 60 on this GPU). Do not hide the fixed-4x failing row;
+   G1 stays open until the highest offered scale passes or the owner decides
+   a different max/default policy.
+2. Capture runtime screenshots at title (3300), menu (3600), brawl (28800,
+   30000) with the same route so the measured scenes have visual evidence.
+3. Read the in-game Play Time after a 2-minute brawl and compare with a wall
+   clock (the saved test card shows Play Time 0:02); add the same check for
+   the Pause menu and a later/heavier scene.
+4. Check the audio stretcher's stretched windows and test with
+   `scripts/audio_gaps.py` on an in-engine WAV dump.
+5. Only after 4x/Auto pass, measure the weakest-GPU target.
