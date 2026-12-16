@@ -148,9 +148,10 @@
   post-battle story Save screen (`Bar - "Fate"`) on a fresh formatted card,
   quit, rebooted and loaded through Title > STORY MODE > LOAD GAME > SLOT 1 >
   01 > YES: `Loading complete.` and the bar story scene resumed (frames
-  9000-14400). Discovered `testcard.ps2` is a main-menu Options save: Title
-  LOAD GAME lists it as `Not Applicable` and Cross is ignored; recorded as a
-  dead end.
+  9000-14400), then Cross presses advanced into the next playable plaza
+  fight (frames 19500-23500) and its Points Exchange (25000-30000).
+  Discovered `testcard.ps2` is a main-menu Options save: Title LOAD GAME
+  lists it as `Not Applicable` and Cross is ignored; recorded as a dead end.
 - New `patches/0002-auto-scale-and-pipeline-cache.patch` (applies after 0001);
   CI now checks all `patches/*.patch` in order. Launcher and runner rebuilt;
   docs updated. G1 remains Fail on fixed 4x; G4 still needs human playtest,

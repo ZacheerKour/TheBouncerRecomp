@@ -106,10 +106,14 @@ has not been exercised with a physical pad yet.
   rows (resolution, picture look, 2D text sharpness, overscan, fullscreen,
   keys, quick save/load, quit). It is host-drawn over the paused game, **not**
   drawn by the game's own menu engine.
-- 60 fps: not yet passed. No 60 fps patch or interpolation is enabled. The
-  game's native per-scene picture rate and real-time pacing are being measured
-  (see [docs/PERF_BASELINE.md](docs/PERF_BASELINE.md) and
-  [docs/PORT_GOALS.md](docs/PORT_GOALS.md)).
+- 60 fps: not yet passed as a gate. Auto/1x/2x hold 60 fps on the reference
+  RTX 4070 SUPER in the measured first brawl; fixed 4x is still below 60. No
+  60 fps patch or interpolation is enabled. Measurements are in
+  [docs/PERF_BASELINE.md](docs/PERF_BASELINE.md) and
+  [docs/PORT_GOALS.md](docs/PORT_GOALS.md).
+- Native upscaling: internal render scale and picture-look filters exist, but
+  a distinct output upscaler/resolution setting and spatial upscaler pass are
+  planned in [docs/UPSCALING_PLAN.md](docs/UPSCALING_PLAN.md) (G6).
 - Widescreen 16:9 is exposed as a flag, but gameplay, HUD, menus and movies
   have not been verified at 16:9/21:9.
 
@@ -142,6 +146,10 @@ and [docs/FINDINGS.md](docs/FINDINGS.md). The main ones are:
 - Fixed 4x remains below 60 fps (Auto/1x/2x hold 60 on the reference GPU);
   audio output, a clean-clone build and a long human play session are still
   unverified. Scripted story save-resume passes, but no person has played yet.
+- Native output upscaling (separate output resolution/upscaler, spatial
+  FSR1/NIS-style pass, 720p-4K/ultrawide matrix) is planned but not yet
+  implemented; see [docs/UPSCALING_PLAN.md](docs/UPSCALING_PLAN.md) and gate G6
+  in [docs/PORT_GOALS.md](docs/PORT_GOALS.md).
 - The source history still contains one old documentation path with the
   developer's Windows user name; rewriting history needs owner approval
   before any public push.

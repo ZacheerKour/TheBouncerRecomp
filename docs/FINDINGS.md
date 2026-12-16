@@ -203,8 +203,13 @@ working image returns `Verified: The Bouncer (USA), SLUS-20069.`.
   OK; frames 9000-14400 show the bar scene/story resuming (Sion in the bar,
   neon sign, brawl room, subtitle `Look, I'm in a hurry.`) instead of the
   title. Card use on that load: 311 page reads, 0 page writes, 0 erases.
-  Evidence frames/logs are in `work/g4_storysave_final2/`,
-  `work/g4_resume2/`, `work/g4_resume3/` and `work/g4_resume4/` (local,
+  **Continued playing past the cutscene (`work/g4_resume5/`):** Cross every
+  600 frames from 15000-27800 advanced the resumed dialogue into the next
+  playable fight: frames 19500-23500 show the Sion/Volt/Kou HUD, enemies and
+  attacks in the outdoor plaza, and frames 25000-30000 show Points Exchange
+  with 24 Battle Pts, i.e. that fight was completed. Evidence frames/logs
+  are in `work/g4_storysave_final2/`, `work/g4_resume2/`,
+  `work/g4_resume3/`, `work/g4_resume4/` and `work/g4_resume5/` (local,
   ignored); the testcard finding is the Dead end recorded in
   `docs/PORT_GOALS.md`.
 - See `docs/PORT_GOALS.md` G1/G4 for the Auto scale default and remaining
