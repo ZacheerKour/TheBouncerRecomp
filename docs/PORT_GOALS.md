@@ -1,6 +1,6 @@
 # Port goals and gate status
 
-_Last updated: 2026-12-16, working tree on `d8a0b22` (Auto scale + G4 story save-resume)._
+_Last updated: 2026-12-16, commit `00d4cf2` (Auto scale + G4 story save-resume)._
 
 Work loop: record the gates, pick the biggest gap, make one change, test the
 real gate, write down the evidence (or why the attempt failed), re-check gates

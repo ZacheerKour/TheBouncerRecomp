@@ -139,8 +139,9 @@ and [docs/FINDINGS.md](docs/FINDINGS.md). The main ones are:
 - `Play.cmd` has not yet been verified on a clean clone in a path with spaces
   or accents, and the launcher itself has no setup/progress screen beyond the
   wrapper.
-- Real-time 60 fps, audio output, full-save resume and a long human play
-  session are unverified.
+- Fixed 4x remains below 60 fps (Auto/1x/2x hold 60 on the reference GPU);
+  audio output, a clean-clone build and a long human play session are still
+  unverified. Scripted story save-resume passes, but no person has played yet.
 - The source history still contains one old documentation path with the
   developer's Windows user name; rewriting history needs owner approval
   before any public push.
