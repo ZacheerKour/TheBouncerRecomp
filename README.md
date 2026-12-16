@@ -98,7 +98,8 @@ has not been exercised with a physical pad yet.
 
 - Launcher `SETTINGS`: Fullscreen, Widescreen 16:9, and internal render scale
   **Auto** (default: starts at 2x, precompiles 2x/1x, steps down to 1x only
-  if frames miss 60) or fixed 1x–4x. These are saved in `launcher.ini`; the
+  if sustained frames miss 60, i.e. 20 of the last 30) or fixed 1x–4x. These
+  are saved in `launcher.ini`; the
   resolution choice is also written to `games/bouncer/keys.ini`, which the
   runtime uses as the source of truth for `scale`. Fixed 4x is available but
   still below 60 fps on the reference RTX 4070 SUPER.

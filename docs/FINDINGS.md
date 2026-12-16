@@ -212,7 +212,13 @@ working image returns `Verified: The Bouncer (USA), SLUS-20069.`.
   `work/g4_resume3/`, `work/g4_resume4/` and `work/g4_resume5/` (local,
   ignored); the testcard finding is the Dead end recorded in
   `docs/PORT_GOALS.md`.
-- See `docs/PORT_GOALS.md` G1/G4 for the Auto scale default and remaining
-  clean-clone/human-playtest gaps.
+- 2-minute Auto brawl slice (`work/g1_auto_2min_state*`, 7199 frames, 120.075
+  s): 59.95 fps, p50/p99 16.68/16.78 ms, 0 late/0 missed, stayed at 2x;
+  audio device 120.12 s sound in 120.02 s, 0 dry/0 dropped/0 stretched;
+  in-engine WAV `audio_gaps.py` found 1 gap of 1.0 ms in 120 s. Auto's
+  step-down now requires 20 of the last 30 frames to miss 60 so transient
+  desktop stalls do not lower it.
+- See `docs/PORT_GOALS.md` G1/G4 and `docs/UPSCALING_PLAN.md` (G6) for the
+  remaining clean-clone/human-playtest and native-upscaling gaps.
 - 4x real-time failure and fast brawl state route details are in
   `docs/PERF_BASELINE.md` and `docs/PORT_GOALS.md`.

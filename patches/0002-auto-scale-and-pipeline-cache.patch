@@ -9,7 +9,7 @@
          return std::string("Display  / Resolution:  < ") + label + " >";
      }
 diff --git a/host/keymap.cpp b/host/keymap.cpp
-index 4e5a7fd..bf9e23d 100644
+index 4e5a7fd..eaff26a 100644
 --- a/host/keymap.cpp
 +++ b/host/keymap.cpp
 @@ -159,7 +159,9 @@ std::string with_line(const std::string &file_text, const std::string &name, con
@@ -43,8 +43,8 @@ index 4e5a7fd..bf9e23d 100644
 -        "# starts; the quick menu (F1) writes it here. The environment variable PS2_SCALE, when it is set, wins over this line.\n"
 -        "# scale = 1\n"
 +        "\n# The inner resolution: auto, or 1, 2, 3 or 4 times the console's (sharper, and more work for the graphics chip). Auto starts\n"
-+        "# at 2x and steps down to 1x if frames miss 60 frames a second (fixed 3x/4x stay explicit). Used when the game starts; the\n"
-+        "# quick menu (F1) writes it here. The environment variable PS2_SCALE, when it is set, wins over this line (an integer, or auto).\n"
++        "# at 2x and steps down to 1x only when 20 of the last 30 frames miss 60 frames a second (fixed 3x/4x stay explicit). Used\n"
++        "# when the game starts; the quick menu (F1) writes it here. PS2_SCALE, when it is set, wins over this line (integer, or auto).\n"
 +        "# scale = auto\n"
          "\n# Text, icons and menus drawn at the console's own size, when the inner resolution is above 1: soft (plain bilinear, as\n"
          "# before), sharp (the default: each texel keeps its colour, its edges stay smooth) or sharpest. Used when the game starts;\n"
@@ -63,7 +63,7 @@ index 103299e..bf727fc 100644
      std::string pace;          // the picture pace ('30', '60', 'off', ...; ps2/pace.hpp) used at the next start, "" when the file has no 'pace' line
  };
 diff --git a/host/window.cpp b/host/window.cpp
-index 730fa4f..2f95339 100644
+index 730fa4f..4934d45 100644
 --- a/host/window.cpp
 +++ b/host/window.cpp
 @@ -34,6 +34,7 @@
@@ -78,7 +78,7 @@ index 730fa4f..2f95339 100644
  bool g_block_input[4] = {};
  int g_stick_step[4] = {};  // the left stick moving the highlight: -1 up, 1 down, 0 near the middle
  // The inner resolution (PS2_SCALE): the one of this run, and the one keys.ini holds for the next start (the menu changes that one).
-+// g_scale_auto: auto resolution (scale = auto): start at 2x and step down 2x -> 1x if frames miss 60 fps. Fixed 3x/4x stay explicit.
++// g_scale_auto: auto resolution (scale = auto): start at 2x and step down 2x -> 1x if frames stay below 60 fps. Fixed 3x/4x stay explicit.
  int g_scale_now = 1, g_scale_next = 1;
  bool g_scale_locked = false;  // PS2_SCALE was set before the start: keys.ini does not count
 +bool g_scale_auto = false;
@@ -143,17 +143,19 @@ index 730fa4f..2f95339 100644
          g_scale_now = g_scale_next = g_keys.scale = cur_scale;
          rewrite_keys_file([cur_scale](const std::string &t) { return keymap::with_scale(t, cur_scale); }, "resolution");
      }
-@@ -1640,7 +1655,40 @@ FrameLog &frame_log() {  // made on first use, so switches.txt can set PS2_FRAME
+@@ -1640,7 +1655,47 @@ FrameLog &frame_log() {  // made on first use, so switches.txt can set PS2_FRAME
      return log;
  }
  
-+// Auto resolution (scale = auto): one emulated frame every period is the target; three frames in a row slower than 122 % of it
-+// mean this scale is too much for the graphics chip, so step down one scale (4x -> 3x -> 2x -> 1x). A long gap is a load, a scale
-+// switch or a menu wait, not slow drawing, so the count starts over. The choice is logged and shown in the F1 overlay.
++// Auto resolution (scale = auto): one emulated frame every period is the target. A single hitch (a load, a scale switch, a menu
++// wait, the system descheduling the window) must not lower the resolution for the rest of the run, so step down one scale only
++// when 20 of the last 30 frames were slower than 106 % of the period (sustained below ~56.5 fps); 2x starts, then 1x. A gap over
++// 250 ms is a load or switch and starts the window over. The choice is logged and shown in the F1 overlay.
 +void auto_scale_frame() {
 +    if (!g_scale_auto) return;
 +    static std::uint64_t last = 0;
-+    static int slow = 0;
++    static double recent[30] = {};
++    static int next = 0, filled = 0;
 +    const std::uint64_t now = SDL_GetPerformanceCounter();
 +    const double freq = static_cast<double>(SDL_GetPerformanceFrequency());
 +    if (!last) {
@@ -164,19 +166,24 @@ index 730fa4f..2f95339 100644
 +    last = now;
 +    const double period = ps2::g_options.pal ? 20.0 : 1000.0 * 1001.0 / 60000.0;  // NTSC fields are 59.94 a second
 +    if (ms > 250.0) {
-+        slow = 0;
++        filled = next = 0;
 +        return;
 +    }
-+    if (ms > period * 1.22) ++slow;
-+    else slow = 0;
-+    if (slow < 3) return;
-+    slow = 0;
++    recent[next] = ms;
++    next = (next + 1) % 30;
++    if (filled < 30) ++filled;
++    if (filled < 30) return;
++    int slow = 0;
++    for (int i = 0; i < 30; ++i)
++        if (recent[i] > period * 1.06) ++slow;
++    if (slow < 20) return;
++    filled = next = 0;
 +    const int cur = static_cast<int>(ps2::video_scale());
 +    if (cur <= 1) return;
-+    const int next = cur - 1;
-+    ps2::set_video_scale(static_cast<std::uint32_t>(next));
-+    g_scale_now = next;
-+    std::fprintf(stderr, "[auto] %.1f ms/frame for 3 frames (target %.1f ms): resolution %dx -> %dx\n", ms, period, cur, next);
++    const int next_scale = cur - 1;
++    ps2::set_video_scale(static_cast<std::uint32_t>(next_scale));
++    g_scale_now = next_scale;
++    std::fprintf(stderr, "[auto] %d of %d frames slower than %.1f ms (target %.1f ms): resolution %dx -> %dx\n", slow, 30, period * 1.06, period, cur, next_scale);
 +}
 +
  void on_vblank() {
@@ -184,7 +191,7 @@ index 730fa4f..2f95339 100644
      show_speed();
      poll();
      present();
-@@ -1899,21 +1947,43 @@ bool open_window(bool fullscreen) {
+@@ -1899,21 +1954,43 @@ bool open_window(bool fullscreen) {
          if (!g_look_forced) std::fprintf(stderr, "[video] PS2_LOOK=%s is not crisp, crisp_edges, soft, soft_edges, sharp, sharp_edges or 0 to 5, ignored\n", word.c_str());
      }
      load_keys();
@@ -235,7 +242,7 @@ index 730fa4f..2f95339 100644
      // the 2D art filter the same way: PS2_SHARP_2D, else the 'sharp_2d' line of keys.ini, else sharp (gpu.cpp reads it at its start)
      g_sharp_locked = !ps2::os::env("PS2_SHARP_2D").empty();
      if (!g_sharp_locked && g_keys.sharp_2d >= 0) ps2::os::set_env("PS2_SHARP_2D", std::to_string(g_keys.sharp_2d));
-@@ -2121,6 +2191,7 @@ int run_window(const std::function<int()> &emulate) {
+@@ -2121,6 +2198,7 @@ int run_window(const std::function<int()> &emulate) {
          return result;
      }
      ps2::g_options.on_vblank = [] {

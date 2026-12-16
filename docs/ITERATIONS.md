@@ -156,3 +156,26 @@
   CI now checks all `patches/*.patch` in order. Launcher and runner rebuilt;
   docs updated. G1 remains Fail on fixed 4x; G4 still needs human playtest,
   clean-clone and audio evidence.
+
+## Iteration 10 - Auto detector hardening, 2-minute Auto/audio slice, G6 plan
+
+- Auto step-down changed from 3 consecutive slow frames to sustained slow
+  pacing (20 of the last 30 frames slower than 106 % of period; >250 ms gap
+  resets), after a background boot run proved a single 80 ms stall could
+  wrongly drop 2x -> 1x for the whole session. Rebuilt runner and refreshed
+  `patches/0002-auto-scale-and-pipeline-cache.patch` (reverse-check passes).
+- Re-ran Auto state test: 299 frames 60.19 fps, p50/p99 16.62/16.69 ms,
+  0 late/0 missed. 2-minute Auto brawl slice (7199 frames, 120.075 s):
+  **59.95 fps**, p50/p99 16.68/16.78 ms, worst 16.95 ms, 0 late/0 missed,
+  60.02 pictures/s (ratio 0.9983), stayed at 2x. Audio: 120.12 s in 120.02 s,
+  0 dry/0 dropped/0 stretched; in-engine WAV `audio_gaps.py` 1 gap of 1.0 ms
+  in 120 s. Evidence in `work/g1_auto_2min_state*` and
+  `work/g1_auto_2min.wav` (local, ignored).
+- A windowed boot-to-brawl run with `--frames-dir` was discarded for pacing:
+  capture forces the single-thread route, and external 2-3 s SDL_PollEvent
+  stalls / audio device events contaminated it; its screenshots are not used
+  as clean proof. Recorded as a dead end in `docs/PORT_GOALS.md`.
+- Added native upscaling to the plan: new gate G6 and `docs/UPSCALING_PLAN.md`
+  (internal render scale vs output upscaling, spatial FSR1/NIS-style pass
+  recommended first, phased settings/present-pass/test-matrix plan). Not
+  implemented yet.

@@ -136,11 +136,14 @@ pictures (208M pixels in 299 frames). No existing toolkit knob fixes 4x.
 `keys.ini` and the launcher now default to **Auto**. Auto starts at 2x,
 precompiles the 2x and 1x pipeline sets before the first frame
 (`PS2_GPU_PRECOMPILE=2,1`, pipelines are cached per scale in `gpu.cpp`), and
-steps down 2x -> 1x only after three consecutive frames slower than 122 % of
-the 59.94 Hz period. The F1 overlay and launcher still expose fixed 1x-4x;
-fixed 4x is not hidden and still fails. (Starting Auto at 4x with live
-`set_scale` was tried and rejected: each new scale compiled shaders for
-~1.3 s, giving 1.6 s + 0.1 s hitches and 55 fps over 299 frames.)
+steps down 2x -> 1x only when 20 of the last 30 frames were slower than
+106 % of the 59.94 Hz period (sustained below ~56.5 fps; a gap over 250 ms
+starts the window over). The first counter (3 consecutive slow frames) was
+too eager: a background run hit one transient 80 ms stall and needlessly
+dropped to 1x for the rest of the session. The F1 overlay and launcher still
+expose fixed 1x-4x; fixed 4x is not hidden and still fails. (Starting Auto
+at 4x with live `set_scale` was tried and rejected: each new scale compiled
+shaders for ~1.3 s, giving 1.6 s + 0.1 s hitches and 55 fps over 299 frames.)
 
 | Variant (brawl, 299 frames, windowed D3D12) | fps | p50 ms | p95 ms | p99 ms | worst ms | late >25 | missed >33 | pictures/s | ratio |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
@@ -156,6 +159,31 @@ Auto log lines: `[auto] resolution auto: starting at 2x, stepping down to 1x
 to hold 60 fps`, `[gpu] 10 shaders compiled for 2x`, `10 shaders compiled for
 1x`, `resolution scale 2x: shaders reused from memory`, no `[auto] ... -> 1x`
 step on this GPU.
+
+### Auto 2-minute brawl slice and audio (2026-12-16)
+
+`python tools/rtbench.py --scale auto --load-state work/g1_brawl.state
+--state-frame 28600 --frames 35800 --label g1_auto_2min_state --extra-env
+PS2_AUDIO_DUMP=C:/.../work/g1_auto_2min.wav` (windowed real-time, threads
+normal, no frame capture in the pacing route):
+
+| Segment | Frames | wall s | fps | p50 ms | p95 ms | p99 ms | worst ms | >25 | >33 | pictures/s | ratio | presented/s |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| gameplay (28601-35800) | 7199 | 120.075 | **59.95** | 16.68 | 16.74 | 16.78 | 16.95 | **0** | **0** | 60.02 | 0.9983 | 59.95 |
+
+Auto stayed at 2x (no `[auto]` step-down). CPU averaged 10.16 ms/frame; window
+thread busy 18.1 %; 7,142 game pictures in 7,154 refreshes. Audio device log:
+**120.12 s of sound in 120.02 s, 0 queue-dry, 0 samples dropped, 0.00 s
+stretched** (slowest tempo x1.00). The in-engine 48 kHz stereo WAV dump
+(`work/g1_auto_2min.wav`) checked with `audio_gaps.py`: 120.0 s, **1 gap** of
+1.0 ms at 92.936 s (0.01/s), no run of silence.
+
+A full boot-to-brawl Auto run with `--frames-dir` was also attempted in the
+background; `--frames-dir` switches the window to the single-thread capture
+route, and that run picked up external 2-3 s `SDL_PollEvent` stalls (sound
+device events 0x1100, audio dry 8 times) and an early wrong Auto step-down
+since fixed. Its pacing numbers are not used; capture screenshots separately
+from the real-time pacing route.
 
 ## Headless throughput baseline (still valid as a throughput number only)
 
