@@ -202,3 +202,23 @@
   local folders, private home paths and non-noreply e-mails. Built and checked
   `dist/TheBouncerRecomp-0.1.0-source.zip`: 42 entries, check ok; CI now runs
   the package guard after the launcher selftest.
+
+## Iteration 12 - G2 PC SETTINGS entry in the game's own Options screen
+
+- Found the game's Options menu state from save-state diffs (`work/g2_*.state`):
+  screen id `0x391308` (4 Options), sub-page `0x391318` (-1 top), tile
+  selection `0x390fb0` (0/1/2/3 grid).
+- Added `pc_settings_options_active`, `pc_settings_extra_focus` and
+  `pc_settings_take_request` in the runtime; `set_pad_buttons` filters port-1
+  input on the Options top page: Down from the bottom row focuses a new
+  host-drawn game-styled PC SETTINGS tile (rect x32..320 y256..336) and is
+  swallowed; Up/Back returns; Cross/Start requests the PC SETTINGS page.
+  Window thread syncs state and paints the tile through the existing present
+  overlay; F1 overlay remains as fallback.
+- Windowed scripted verification from `work/g2_opt.state`: Down 5200, Down
+  5400, Cross 5900 -> `[menu] the quick menu opens (PC SETTINGS from the game
+  Options) at frame 5900`; screenshots in `work/g2_window_shots2/` show the
+  Options page with focused `PC SETTINGS` tile and the opened page. New
+  `patches/0004-pc-settings-in-options.patch` applies after 0001-0003;
+  runner rebuilt. G2 moves to Partial; game-engine-drawn pages, full
+  categories, mouse tile click and isolation test remain open.

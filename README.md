@@ -145,8 +145,10 @@ has not been exercised with a physical pad yet.
 Known issues are tracked honestly in [docs/PORT_GOALS.md](docs/PORT_GOALS.md)
 and [docs/FINDINGS.md](docs/FINDINGS.md). The main ones are:
 
-- PC Settings is not in the game's own Options/Pause menu; only the F1
-  overlay exists.
+- PC Settings is reachable from the game's own Options screen (new
+  `PC SETTINGS` tile in the lower-left of the Options page) and from the F1
+  overlay, but the page is still host-drawn rather than the game's own
+  MenuObj renderer; full categories/isolation tests remain open.
 - `Play.cmd` has not yet been verified on a clean clone in a path with spaces
   or accents, and the launcher itself has no setup/progress screen beyond the
   wrapper.

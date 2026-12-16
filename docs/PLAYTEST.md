@@ -48,6 +48,7 @@ Then summarise with `python tools/realtime_report.py --frames ... --log ...`.
 | Pause | START during gameplay (~frame 29000) | PAUSE window: STATUS, TITLE SCREEN, EXTRA SKILLS, EXIT |
 | Save | Options > LOAD & SAVE > SAVE > SLOT 1 > save area 01 | `Saving complete.` |
 | Load | Story Mode > LOAD GAME > SLOT 1 > 01 > YES (`testcard.ps2` shows `Not Applicable`; use a save made at the post-battle Save screen) | `Loading complete.` then the bar story scene resumes and Cross advances into the next playable plaza fight (scripted 2026-12-16); Options > LOAD & SAVE also reaches `Loading complete.` |
+| PC Settings | Options screen: Down from bottom row to `PC SETTINGS` tile, Cross/Enter (or F1 anywhere) | PC SETTINGS page: System/Display/Controls rows |
 | Launcher | Double-click `TheBouncerRecomp.exe` | Art panel, PLAY/SETTINGS/QUIT |
 
 Timings are guest-frame based; the title ignores START during its fade-in.
@@ -76,8 +77,10 @@ it.
 
 ## Known issues (do not duplicate)
 
-- PC Settings is **not** in the game's Options/Pause menu yet; only the host
-  F1 overlay exists. The game's Options screen still has four tiles.
+- PC Settings has a `PC SETTINGS` tile on the game's Options page (Down from
+  the bottom row, Cross/Enter opens it) and the F1 fallback, but the page is
+  still host-drawn rather than the game's own renderer; full categories and
+  mouse/rebinding tests remain open.
 - `Play.cmd` is the one-file setup/build wrapper; the launcher itself has no
   in-window setup/progress UI and has not been tested on a clean clone yet.
 - Real-time 60 fps pacing: Auto/1x/2x hold 60 on the reference GPU, but fixed

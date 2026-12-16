@@ -1,0 +1,203 @@
+--- a/host/quickmenu.hpp
++++ b/host/quickmenu.hpp
+@@ -62,6 +62,8 @@
+     void stop_capture() { capturing_ = false; }
+     bool back();                                         // from the keys page to the main page; false when already there              // the mouse: highlight the entry under the pointer (window pixels); false when none is
+     void draw(int window_width, int window_height, const Values &values, Picture &out);
++    // A game-styled PC SETTINGS tile for the game's own Options screen: a rectangle in window pixels, focused or not.
++    static void draw_options_tile(int x, int y, int w, int h, bool focused, Picture &out);
+     // A small panel with one line of text at the top of the window (for a few seconds after the menu is closed: "Saved", "Loaded")
+     static void draw_note(int window_width, int window_height, const std::string &text, Picture &out);
+ 
+--- a/host/quickmenu.cpp
++++ b/host/quickmenu.cpp
+@@ -383,6 +383,34 @@
+     c.text((pad + bar_pad) * s, y, s, kHint, kDim);
+ }
+ 
++void Menu::draw_options_tile(int x, int y, int w, int h, bool focused, Picture &out) {
++    out.width = std::max(1, w);
++    out.height = std::max(1, h);
++    out.x = x;
++    out.y = y;
++    const std::uint32_t fill = focused ? rgba(68, 68, 68, 248) : rgba(39, 39, 39, 242);
++    const std::uint32_t frame = focused ? rgba(184, 184, 184, 255) : rgba(102, 102, 102, 235);
++    const std::uint32_t ink = focused ? rgba(238, 238, 238, 255) : rgba(202, 202, 202, 245);
++    const std::uint32_t hint_ink = focused ? rgba(172, 222, 160, 255) : rgba(142, 142, 142, 230);
++    out.rgba.assign(static_cast<std::size_t>(out.width) * out.height, fill);
++    Canvas c{out};
++    const int b = std::max(2, out.height / 22);
++    c.fill(0, 0, out.width, b, frame);
++    c.fill(0, out.height - b, out.width, b, frame);
++    c.fill(0, 0, b, out.height, frame);
++    c.fill(out.width - b, 0, b, out.height, frame);
++    static const std::string kTitle = "PC SETTINGS", kHint = "CROSS / ENTER: OPEN   F1: MENU";
++    const int s = std::clamp(std::min((out.height - 2 * b - 8) / 8, (out.width - 2 * b - 24) / (static_cast<int>(kTitle.size()) * 6)), 1, 6);
++    const bool show_hint = out.height >= 48 && static_cast<int>(kHint.size()) * 6 + 4 <= out.width;
++    const int ty = std::max(b + 2, (out.height - 8 * s - (show_hint ? 8 : 0)) / 2);
++    const int tw = static_cast<int>(kTitle.size()) * 6 * s - s;
++    c.text(std::max(b + 2, (out.width - tw) / 2), ty, s, kTitle, ink);
++    if (show_hint) {
++        const int hw = static_cast<int>(kHint.size()) * 6 - 1;
++        c.text(std::max(b + 2, (out.width - hw) / 2), ty + 8 * s + 4, 1, kHint, hint_ink);
++    }
++}
++
+ void Menu::draw_note(int window_width, int window_height, const std::string &text, Picture &out) {
+     const int pad = 5;
+     const int units_w = 2 * pad + static_cast<int>(text.size()) * 6, units_h = 2 * pad + 8;
+--- a/host/window.cpp
++++ b/host/window.cpp
+@@ -156,6 +156,7 @@
+ // nothing until its buttons are all let go (the Enter or Cross that chose "Resume" must not reach the game).
+ quickmenu::Menu g_menu;
+ std::atomic<bool> g_menu_hold{false};
++bool g_pc_options_active = false, g_pc_options_focus = false;  // game Options top page and the host PC SETTINGS tile
+ std::string g_key_note;  // the keys page's message line: what the last change did
+ bool g_menu_redraw = false;  // show the picture again: the panel changed while the game sends none
+ quickmenu::Picture g_menu_picture;
+@@ -910,10 +911,30 @@
+     else SDL_GetWindowSizeInPixels(g_window, &w, &h);
+ }
+ 
++// The PC SETTINGS tile lies in the empty lower-left part of the game's Options top page (640x448): x 32..320, y 256..336.
++void options_tile_picture(bool focused, quickmenu::Picture &p) {
++    int sw = 0, sh = 0;
++    window_pixels(sw, sh);
++    if (sw <= 0 || sh <= 0) {
++        p.width = p.height = 0;
++        return;
++    }
++    const float aspect = ps2::g_options.widescreen ? 16.0f / 9.0f : 4.0f / 3.0f;
++    const float vw = std::min(static_cast<float>(sw), static_cast<float>(sh) * aspect);
++    const float vh = vw / aspect;
++    const float ox = (static_cast<float>(sw) - vw) * 0.5f, oy = (static_cast<float>(sh) - vh) * 0.5f;
++    const int x = static_cast<int>(std::lround(ox + (32.0f / 640.0f) * vw));
++    const int y = static_cast<int>(std::lround(oy + (256.0f / 448.0f) * vh));
++    const int w = std::max(1, static_cast<int>(std::lround((288.0f / 640.0f) * vw)));
++    const int h = std::max(1, static_cast<int>(std::lround((80.0f / 448.0f) * vh)));
++    quickmenu::Menu::draw_options_tile(x, y, w, h, focused, p);
++}
++
+ // Makes the panel (the menu, or the note after it) for the window's size and hands it to the one who draws (or takes it away).
+ void menu_paint(bool show_again = true) {
+     if (show_again) g_menu_redraw = true;
+-    g_overlay_on = g_menu.is_open() || !g_note_text.empty();
++    const bool options_tile = !g_menu.is_open() && g_note_text.empty() && g_pc_options_active;
++    g_overlay_on = g_menu.is_open() || !g_note_text.empty() || options_tile;
+     if (!g_overlay_on) {
+ #ifdef PS2_GPU
+         if (g_gpu_present) ps2::gs::gpu::set_overlay(nullptr, 0, 0, 0, 0);
+@@ -941,8 +962,10 @@
+             v.key_note = g_key_note;
+         }
+         g_menu.draw(w, h, v, g_menu_picture);
++    } else if (!g_note_text.empty()) {
++        quickmenu::Menu::draw_note(w, h, g_note_text, g_menu_picture);
+     } else {
+-        quickmenu::Menu::draw_note(w, h, g_note_text, g_menu_picture);
++        options_tile_picture(g_pc_options_focus, g_menu_picture);
+     }
+     const quickmenu::Picture &p = g_menu_picture;
+ #ifdef PS2_GPU
+@@ -1022,6 +1045,25 @@
+ }
+ 
+ void close_menu_if_open(const char *why) { close_menu(why); }
++
++// Sync the host PC SETTINGS tile with the game's own Options top page and its extra tile focus (input is handled in the runtime pad
++// filter, runtime/src/system.cpp). Cross on the tile asks for the PC SETTINGS page here on the window thread.
++void sync_pc_settings() {
++    const bool active = ps2::pc_settings_options_active();
++    const bool focus = active && ps2::pc_settings_extra_focus();
++    const bool request = ps2::pc_settings_take_request();
++    if (request && !g_menu.is_open()) {
++        g_pc_options_active = true;
++        g_pc_options_focus = false;
++        open_menu("PC SETTINGS from the game Options");
++        return;
++    }
++    if (active != g_pc_options_active || focus != g_pc_options_focus) {
++        g_pc_options_active = active;
++        g_pc_options_focus = focus;
++        menu_paint();
++    }
++}
+ 
+ void set_notice(const std::string &text) {
+     g_notice_text = text;
+@@ -1416,6 +1458,7 @@
+     const auto after_events = ps2::hitch::on() ? ps2::hitch::Clock::now() : ps2::hitch::Clock::time_point{};
+     for (int port = 0; port < ps2::pad_count(); ++port) poll_port(port);
+     show_notice();
++    sync_pc_settings();
+     if (g_menu_redraw) menu_show_again();
+     if (ps2::hitch::on() && ps2::hitch::ms_since(after_events) > ps2::hitch::threshold_ms() / 3)
+         std::fprintf(stderr, "[hitch] reading the controllers and the notice took %.1f ms%s", ps2::hitch::ms_since(after_events), "\n");
+--- a/runtime/include/ps2/system.hpp
++++ b/runtime/include/ps2/system.hpp
+@@ -186,6 +186,12 @@
+ // pads fill the first port's four multitap slots; pad 1 also answers the second port's first slot.
+ int pad_count();
+ void set_pad_buttons(std::uint16_t pressed, int pad = 0);
++// PC SETTINGS entry in the game's own Options screen (runtime/src/system.cpp): the top Options page is
++// detected from the game's menu state; Down from the bottom row moves to the host-drawn PC SETTINGS tile,
++// and Cross/Start asks the window to open the PC SETTINGS page.
++bool pc_settings_options_active();
++bool pc_settings_extra_focus();
++bool pc_settings_take_request();
+ void set_pad_axis(int axis, std::uint8_t value, int pad = 0);
+ void set_pad_pressure(int button, std::uint8_t value, int pad = 0);
+ void set_pad_connected(int pad, bool connected);
+--- a/runtime/src/system.cpp
++++ b/runtime/src/system.cpp
+@@ -1521,10 +1521,49 @@
+ // The host's pads: two controller ports, or four slots when PS2_MULTITAP=1 (the second pair fills the first port's multitap).
+ int pad_count() { return iop::sio2::multitap_enabled() ? kPads : 2; }
+ // The host's pad state waits in g_pad_in until the next frame (latch_pads); only the values that change mark a port as changed.
++namespace {
++// The game's Options menu state, found from save-state snapshots (work/g2_*.state):
++// 0x391308 = screen id (4 on the Options pages), 0x391318 = sub-page (-1 on the top page, 0..3 for its pages),
++// 0x390fb0 = highlighted tile on the top page (0 top-left, 1 bottom-left, 2 top-right, 3 bottom-right).
++constexpr std::uint32_t kPcMenuScreen = 0x391308u, kPcMenuSub = 0x391318u, kPcMenuSel = 0x390fb0u;
++constexpr std::uint16_t kPcUp = 1u << 4, kPcDown = 1u << 6, kPcStart = 1u << 3,
++                        kPcTriangle = 1u << 12, kPcCircle = 1u << 13, kPcCross = 1u << 14;
++std::atomic<bool> g_pc_extra{false};
++std::atomic<bool> g_pc_request{false};
++std::uint16_t g_pc_raw[kPads] = {};
++}  // namespace
++
++bool pc_settings_options_active() { return ld32(kPcMenuScreen) == 4u && ld32(kPcMenuSub) == 0xFFFFFFFFu; }
++bool pc_settings_extra_focus() { return g_pc_extra.load(std::memory_order_acquire); }
++bool pc_settings_take_request() { return g_pc_request.exchange(false, std::memory_order_acq_rel); }
++
+ void set_pad_buttons(std::uint16_t pressed, int pad) {
+     if (pad < 0 || pad >= kPads) return;
+     std::lock_guard<std::mutex> hold(g_pad_lock);
+     pad_init();
++    if (pad == 0) {
++        const std::uint16_t raw = pressed;
++        const bool options = pc_settings_options_active();
++        if (!options) g_pc_extra.store(false, std::memory_order_release);
++        const std::uint16_t fresh = static_cast<std::uint16_t>(raw & ~g_pc_raw[0]);
++        if (options) {
++            if (g_pc_extra.load(std::memory_order_acquire)) {
++                if (fresh & kPcUp) g_pc_extra.store(false, std::memory_order_release);
++                else if (fresh & (kPcCross | kPcStart)) {
++                    g_pc_request.store(true, std::memory_order_release);
++                    g_pc_extra.store(false, std::memory_order_release);
++                } else if (fresh & (kPcCircle | kPcTriangle)) g_pc_extra.store(false, std::memory_order_release);
++                pressed = 0;  // the host PC SETTINGS tile keeps the game's Options cursor still
++            } else {
++                const std::int32_t selected = static_cast<std::int32_t>(ld32(kPcMenuSel));
++                if ((fresh & kPcDown) && (selected == 1 || selected == 3)) {
++                    g_pc_extra.store(true, std::memory_order_release);
++                    pressed = static_cast<std::uint16_t>(pressed & ~kPcDown);
++                }
++            }
++        }
++        g_pc_raw[0] = raw;
++    }
+     if (g_pad_in[pad].buttons != pressed) g_pad_dirty |= 1u << pad;
+     g_pad_in[pad].buttons = pressed;
+ }

@@ -162,12 +162,41 @@ working image returns `Verified: The Bouncer (USA), SLUS-20069.`.
   still reaches the end (`work/port_overlay.log`). The overlay's new labels
   have not yet been screenshot-tested in a window run.
 
+## PC SETTINGS entry in the game's own Options screen (2026-12-16)
+
+- `patches/0004-pc-settings-in-options.patch` adds a host-drawn game-styled
+  **PC SETTINGS** tile to the empty lower-left of the game's Options top page
+  (640x448 rect x 32..320, y 256..336). The game itself still draws its four
+  original tiles; the tile is laid over the present pass.
+- Screen detection uses the game's menu-state globals found from save-state
+  diffs (`work/g2_*.state`): `0x391308` is the screen id (`4` on Options,
+  `0` main menu/title menu, `1` load list, `-1` gameplay/title), `0x391318` is
+  the Options sub-page (`-1` top page, `0` Controller, `1` Sound, `2` Load &
+  Save, `3` Language) and `0x390fb0` is the highlighted tile on the top page
+  (`0` top-left, `1` bottom-left, `2` top-right, `3` bottom-right).
+- `runtime/src/system.cpp` filters port-1 pad input in `set_pad_buttons`:
+  Down from the bottom row (`1` or `3`) moves focus to the extra tile and is
+  swallowed; while focused, Up/Back returns to the game's row, Cross/Start
+  raises a window-thread request, and game buttons are swallowed until then.
+  The window thread watches the request/state and opens the existing PC
+  SETTINGS page through `open_menu`; closing the page paints the tile again.
+- Verified in a windowed run from `work/g2_opt.state` (frame 5100, Options
+  top) with scripted presses: Down 5200 moved the game to Sound Settings,
+  Down 5400 focused the PC SETTINGS tile, Cross 5900 opened the page; log:
+  `[menu] the quick menu opens (PC SETTINGS from the game Options) at frame
+  5900; the game waits`. Local screenshots: `work/g2_window_shots2/tile_focused.png`
+  (Options page with focused PC SETTINGS tile) and
+  `work/g2_window_shots2/menu_open.png` (opens
+  PC SETTINGS: System/Display/Controls rows). Not yet a game-engine-drawn
+  page, no mouse click on the tile, and full category/isolation tests remain.
+
 ## Still open
 
-- PC Settings inside the game's own Options menu is not implemented yet; only
-  the host overlay above exists. The
-  player-facing menu currently has only the four original Options tiles; no
-  `PC SETTINGS` entry exists yet.
+- PC Settings is reachable from the game's own Options screen through the
+  host-drawn `PC SETTINGS` tile (2026-12-16, patch 0004), and from the F1
+  overlay fallback, but the page itself is still host-drawn (not the game's
+  MenuObj/font/panel renderer); a real game-engine-drawn entry and the full
+  category list remain open.
 - Controller Settings, Sound Settings, Language Selection, Load & Save and the
   Pause Menu have been observed; their deeper sub-pages and rebinding flows
   have not all been exercised.
