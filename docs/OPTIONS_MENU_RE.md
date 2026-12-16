@@ -204,7 +204,9 @@ Seen in headless runs from `g2_opt.state` with scripted pad presses (`work/exp/m
 
 ## 12. The Pause menu entry as built (2026-12-16, `kPauses` and `pause_probe` in `bouncer_menu.cpp`)
 
-Run in all three pause menus from `work/g1_brawl.state` (kinds 2 and 3 by changing the kind in a copy of the state), by pad, keys and mouse.
+Run in all three pause menus where the game uses them, by pad, and in kind 1 by keys and mouse in a window too. The game's scripts choose the
+kind with `_SYS.set_pause_mode` (seen by watching `0x3918FC`, `work/re/pause_find.py`): 2 from frame 4145 of a new story, in its movies and the
+scenes up to the first fight, 1 in that fight, 3 in Survival and Versus, 0 (no pause) in the menus. Later story stages were not looked at.
 It replaces the hooks proposed in section 7: fewer are needed, because the game opens page cursor + 1 and puts the cursor back by itself.
 
 | Hook | Kind 1 (fight) | Kind 2 (SKIP) | Kind 3 (plain) | Registers and action |

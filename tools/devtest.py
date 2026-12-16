@@ -5,9 +5,9 @@
   python tools/devtest.py check        run the regression checks, exit 1 on a failure
   python tools/devtest.py shot <name> "<frames>" <frame:button> ...
                                        start in the game's Options screen, press buttons, and put the frames in shots/<name>.png
-                                       (frames count from the start of the Options screen; --boot: from power-on instead; --fight: from a
-                                       fight, where start opens the Pause menu; --fight2, --fight3: the game's other two Pause menus;
-                                       --japanese: with Japanese menus, not with --boot)
+                                       (frames count from the start of the scene; --boot: from power-on instead; --fight, --movie, --survival,
+                                       --versus: from a scene where start opens the game's Pause menu 1, 2, 3 and 3; --japanese: with Japanese menus,
+                                       not with --boot)
   python tools/devtest.py window       a visible window for a person: starts in the Options screen, with its own card and keys.ini,
                                        both kept for the next run
 
@@ -32,10 +32,18 @@ ROOT = Path(__file__).resolve().parent.parent
 KIT, WORK = ROOT / "ps2-native-recomp", ROOT / "build/devtest"
 GAME, SHOTS = KIT / "games/bouncer", WORK / "shots"
 EXE = KIT / "build/native-bouncer/ps2run.exe"
-CARD, STATE = WORK / "card.ps2", WORK / "options.state"
-OPTIONS = 3950  # the frame of STATE: power-on to the Options screen, cursor on CONTROLLER SETTINGS
-FIGHT = 28600  # the frame of work/g1_brawl.state, in the first fight
-TO_OPTIONS = ["3200:start", "3420:start", "3590:down", "3650:down", "3710:down", "3770:cross"]
+CARD = WORK / "card.ps2"
+# where a run can start: the frame of its save state, and the presses that lead there from power-on
+TITLE = ["3200:start", "3420:start"]
+SCENES = {
+    "boot": (0, None),
+    "options": (3950, [*TITLE, "3590:down", "3650:down", "3710:down", "3770:cross"]),  # the Options screen, cursor on CONTROLLER SETTINGS
+    "fight": (28600, None),  # work/g1_brawl.state, in the first fight: Pause menu 1
+    "movie": (6000, [*TITLE, "3650:cross", "3900:cross"]),  # the first movie of the story: Pause menu 2, with SKIP
+    "survival": (4700, [*TITLE, "3590:down", "3650:down", *(f"{f}:cross" for f in (3760, 3950, 4070, 4190))]),  # Pause menu 3
+    "versus": (5700, [*TITLE, "3590:down", *(f"{f}:cross" for f in (3700, 3900, 4020)), *(f"{f}:down" for f in range(4150, 4290, 20)),
+                      *(f"{f}:cross" for f in range(4320, 5200, 120))]),  # 3 too
+}
 DEFAULTS = {"fullscreen": "off", "window_height": "720", "vsync": "2", "overscan": "0", "scale": "auto", "upscaler": "auto", "look": "sharp_edges", "sharp_2d": "sharp",
             "show_fps": "0", "graphics_api": "0", "volume": "100", "mute_in_background": "0", "rumble": "100", "stick_deadzone": "0",
             "mouse_stick": "off", "mouse_speed": "1", "mouse_invert": "off"}
@@ -68,42 +76,30 @@ def game_args(card):
     return [str(EXE), "games/bouncer/disc/SLUS_200.69", "--disc", "games/bouncer/disc.iso", "--game-dir", "games/bouncer", "--memcard", str(card), "--no-record"]
 
 
-def fight_state(kind=1):
-    """The first fight, with one of the game's three Pause menus: 1 its own, 2 the one with SKIP, 3 the plain one."""
-    state = ROOT / "work/g1_brawl.state"
-    if kind == 1:
-        return state
-    data = bytearray(state.read_bytes())
-    data[0x5C4 + 0x3918FC] = kind  # (the console's memory starts at 0x5C4)
-    copy = WORK / f"fight{kind}.state"
-    copy.write_bytes(data)
-    return copy
-
-
-def japanese(state):
-    """A copy of a state with the game's menus in Japanese."""
+def japanese(scene):
+    """A copy of a scene's state with the game's menus in Japanese."""
+    state = scene_state(scene)
     data = bytearray(state.read_bytes())
     data[0x5C4 + 0x3DAAC4] |= 8
-    if state == STATE:
+    if scene == "options":
         data[0x5C4 + 0x346F78] = 1  # the Options screen has already read it
     copy = WORK / f"japanese_{state.name}"
     copy.write_bytes(data)
     return copy
 
 
-def run(name, frames, presses, *extra, keys=None, boot=False, fight=0, sound=None, pad=(), in_japanese=False):
-    """One run to the given frame on a fresh card; returns its log. fight: start in a fight with that Pause menu, not in the Options screen. With keys (a file) the window code runs, hidden; sound is a file for what the
+def run(name, frames, presses, *extra, keys=None, scene="options", sound=None, pad=(), in_japanese=False):
+    """One run to the given frame of a scene on a fresh card; returns its log. With keys (a file) the window code runs, hidden; sound is a file for what the
     sound device gets (raw 16-bit samples); pad has steps for a virtual controller, such as "40 button 0 a 4"."""
     card = WORK / "cards" / f"{name}.ps2"
     card.parent.mkdir(parents=True, exist_ok=True)
     if not CARD.exists():
         subprocess.run([sys.executable, str(KIT / "scripts/mcformat.py"), str(CARD)], check=True)
     shutil.copy(CARD, card)
-    start = 0 if boot else FIGHT if fight else OPTIONS
+    start = SCENES[scene][0]
     args = game_args(card) + ["--frames", str(start + frames), *extra]
-    if not boot:
-        state = fight_state(fight) if fight else make_state()
-        args += ["--load-state", str(japanese(state) if in_japanese else state)]
+    if start:
+        args += ["--load-state", str((japanese if in_japanese else scene_state)(scene))]
     for p in later(presses, start):
         args += ["--press", p + ":4"]
     env = {k: v for k, v in os.environ.items() if not k.startswith("PS2_") or k == "PS2_PAD_LOG"}
@@ -125,19 +121,23 @@ def run(name, frames, presses, *extra, keys=None, boot=False, fight=0, sound=Non
     return text
 
 
-def make_state():
-    if not STATE.exists() or STATE.stat().st_mtime < EXE.stat().st_mtime:
-        run("options", OPTIONS + 10, TO_OPTIONS, "--save-state", f"{OPTIONS}:{STATE}", boot=True)
-    return STATE
+def scene_state(scene="options"):
+    """The save state of a scene, made again after a build (about 15 s)."""
+    if scene == "fight":
+        return ROOT / "work/g1_brawl.state"
+    state, (frame, presses) = WORK / f"{scene}.state", SCENES[scene]
+    if not state.exists() or state.stat().st_mtime < EXE.stat().st_mtime:
+        run(scene, frame + 10, presses, "--save-state", f"{frame}:{state}", scene="boot")
+    return state
 
 
 class Window:
-    """The game in a real window on the hidden desktop, from the Options screen or the first fight on, driven with keys. Use with "with"."""
+    """The game in a real window on the hidden desktop, from a scene on, driven with keys. Use with "with"."""
     KEYS = {"left": 0x25, "up": 0x26, "right": 0x27, "down": 0x28, "enter": 0x0D, "e": 0x45, "k": 0x4B, "esc": 0x1B, "f2": 0x71}
 
-    def __init__(self, name, keys, fight=False):
+    def __init__(self, name, keys, scene="options"):
         hidden_desktop.move_thread_there()
-        state, card, self.log = fight_state() if fight else make_state(), WORK / "cards" / f"{name}.ps2", WORK / f"{name}.log"
+        state, card, self.log = scene_state(scene), WORK / "cards" / f"{name}.ps2", WORK / f"{name}.log"
         shutil.copy(CARD, card)
         env = {k: v for k, v in os.environ.items() if not k.startswith("PS2_") or k == "PS2_PAD_LOG"}
         # no sound, and no pad: the player may be using it in another game
@@ -222,13 +222,13 @@ def saved(keys, names=DEFAULTS):
     return {s: values.get(s) for s in names}
 
 
-def pictures(name, frames, presses, fight=0, boot=False, **more):
+def pictures(name, frames, presses, scene="options", **more):
     """One run as in run(); returns its pictures at these frames."""
-    start, folder = 0 if boot else FIGHT if fight else OPTIONS, SHOTS / name
+    start, folder = SCENES[scene][0], SHOTS / name
     shutil.rmtree(folder, ignore_errors=True)
     folder.mkdir(parents=True)
     at = [a for f in frames for a in ("--frame-at", str(start + f))]
-    run(name, max(frames) + 2, presses, "--frames-dir", str(folder), *at, boot=boot, fight=fight, **more)
+    run(name, max(frames) + 2, presses, "--frames-dir", str(folder), *at, scene=scene, **more)
     return [Image.open(folder / f"frame_{start + f:05d}.ppm").convert("RGB") for f in frames]
 
 
@@ -283,24 +283,18 @@ def check():
     for word in "start left down cross down down down cross left start start left down cross down cross down right triangle triangle triangle".split():
         presses.append(f"{at}:{word}")
         at += {"start": 40, "cross": 40, "triangle": 40}.get(word, 14)
-    for kind in (1, 2, 3):
-        folder = SHOTS / f"pause{kind}"
-        shutil.rmtree(folder, ignore_errors=True)
-        folder.mkdir(parents=True)
-        shown = [a for f in (44, at + 20) for a in ("--frame-at", str(FIGHT + f))]
-        run(f"pause{kind}", at + 22, presses, "--frames-dir", str(folder), *shown, keys=keys, fight=kind)
-        dark, resumed = (light(Image.open(folder / f"frame_{FIGHT + f:05d}.ppm")) for f in (44, at + 20))
-        expect(f"PC SETTINGS in Pause menu {kind}: changes on two visits, and the game goes on", [saved(keys, ["volume", "upscaler"]), resumed > 1.5 * dark],
-               [{"volume": "95", "upscaler": "spatial"}, True])
+    for scene in ("fight", "movie", "survival"):
+        dark, resumed = map(light, pictures(f"pause_{scene}", (44, at + 20), presses, scene, keys=keys))
+        expect(f"PC SETTINGS in the Pause menu of a {scene} scene: changes on two visits, and the game goes on",
+               [saved(keys, ["volume", "upscaler"]), resumed > 1.5 * dark], [{"volume": "95", "upscaler": "spatial"}, True])
         keys.unlink()
 
     # Japanese menus: the game's top page, then PC SETTINGS and its Graphics page, which have to look as they do in English
-    for fight, what in ((0, "Options"), (1, "Pause menu")):
-        presses = ["20:start", "50:down", "65:cross", "120:down", "135:cross"] if fight else ["10:down", "24:down", "40:cross", "120:down", "135:cross"]
-        shown = (45 if fight else 5, 110, 160)
-        english, theirs = (pictures(f"{'japanese' if j else 'english'}{fight}", shown, presses, fight, keys=keys, in_japanese=j) for j in (False, True))
+    for scene, top, to_menu in (("options", 5, ["10:down", "24:down", "40:cross"]), ("fight", 45, ["20:start", "50:down", "65:cross"])):
+        presses = [*to_menu, "120:down", "135:cross"]
+        english, theirs = (pictures(f"{'japanese' if j else 'english'}_{scene}", (top, 110, 160), presses, scene, keys=keys, in_japanese=j) for j in (False, True))
         strips = [p.crop((0, p.height * 415 // 448, *p.size)).tobytes() for p in (english[0], theirs[0])]
-        expect(f"Japanese menus, {what}: the prompts name the keys, and our pages are as in English",
+        expect(f"Japanese menus, {scene} scene: the prompts name the keys, and our pages are as in English",
                [english[0].tobytes() != theirs[0].tobytes(), strips[0] == strips[1], *(x.tobytes() == y.tobytes() for x, y in zip(english[1:], theirs[1:]))], [True] * 4)
         keys.unlink(missing_ok=True)
 
@@ -398,7 +392,7 @@ def check():
     expect("the window's changes are saved", [values["fullscreen"], values["upscaler"], values["look"]], ["off", "sharp", "crisp"])
 
     keys.unlink()
-    with Window("pause_window", keys, fight=True) as w:
+    with Window("pause_window", keys, "fight") as w:
         playing = light(w.picture("fight"))
         w.press("esc", then=1)  # Esc is Start in play and goes back in a menu: one press must not do both
         paused = light(w.picture("pause"))
@@ -435,11 +429,10 @@ def check():
 
 
 def shot(name, frames, *presses):
-    fight = next((i for i, flag in enumerate(("--fight", "--fight2", "--fight3"), 1) if flag in presses), 0)
-    boot, in_japanese = "--boot" in presses, "--japanese" in presses
+    flags = [p[2:] for p in presses if p.startswith("--")]
+    scene = next((f for f in flags if f != "japanese"), "options")
     presses = [p for p in presses if not p.startswith("--")]
-    frames = [int(f) for f in frames.split()]
-    sheets = pictures(name, frames, presses, fight, boot=boot, in_japanese=in_japanese)
+    sheets = pictures(name, [int(f) for f in frames.split()], presses, scene, in_japanese="japanese" in flags)
     w, h = sheets[0].size
     columns = min(3, len(sheets))
     sheet = Image.new("RGB", (w * columns, h * -(-len(sheets) // columns)))
@@ -467,7 +460,7 @@ def build():
 
 def window():
     card = WORK / "window.ps2"
-    state = make_state()
+    state = scene_state()
     if not card.exists():
         shutil.copy(CARD, card)
     env = {**os.environ, "PS2_KEYS": str(WORK / "window_keys.ini")}

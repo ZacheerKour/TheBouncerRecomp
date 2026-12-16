@@ -36,6 +36,8 @@ handoff; keep it under two pages. Open work is in beads (`bd ready`), not here.
   means that our code places the clicks itself (`pointer()`, `press_confirm()`).
 - Prompts: `write_prompts` changes the game's own prompt entries in guest RAM, with
   `port_settings::prompt()`. An empty prompt (PlayStation pad, or no window) keeps the symbols.
+- Japanese menus draw other prompt entries: `write_japanese` (`OPTIONS_MENU_RE.md` section 13).
+- Where the Pause menus are used: 1 story fights, 2 (SKIP) story movies, 3 Survival and Versus.
 - Layout units are not picture lines: picture y = layout y * 11 / 12 - 3, of 448.
 
 ## Goals (2026-12-16; full evidence in `PORT_GOALS.md`)
@@ -43,7 +45,7 @@ handoff; keep it under two pages. Open work is in beads (`bd ready`), not here.
 | Goal | Status | Next gap |
 |---|---|---|
 | G1 60 fps | Auto, 1x and 2x hold 59.9 to 60.3 fps in the first brawl (RTX 4070 SUPER); 4x is 19 fps | `bouncer-boq`; game clock against a wall clock; a heavier scene |
-| G2 Settings menu | Partial: all 7 pages, rebinding, mouse, device prompts in Options and Pause; `devtest.py check` 30/30 | `bouncer-hs6.4`: Japanese menus (device prompts, glyph check) |
+| G2 Settings menu | Scripted work done: all 7 pages, rebinding, mouse, device prompts in Options and all Pause menus, English and Japanese; `devtest.py check` 32/32 | a person playing with it (`bouncer-c3t`); prompts on the game's other screens (`bouncer-hs6.5`) |
 | G3 Launcher | Partial | setup progress in the launcher; spaces and accents in paths |
 | G4 Playtest-ready | Partial: save, quit, load and play on works by script; no person has played it | `bouncer-c3t` |
 | G5 GitHub-ready | Partial: a private path in old history | `bouncer-dd3` (owner) |
@@ -73,7 +75,7 @@ handoff; keep it under two pages. Open work is in beads (`bd ready`), not here.
 
 - `python tools/devtest.py build`, then `check`. Results build up in
   `build/devtest/results.log`; logs and captures are beside it. It makes its own card, its
-  own `keys.ini` and its own save state (Options screen, about 15 s after each build).
+  own `keys.ini` and its own save states (`SCENES`: each made from power-on, about 15 s each after a build).
 - `check` has two parts. Pad presses at exact frames, with the window code on SDL's dummy
   drivers: one step on every row, saved, loaded again, reset, and the menu's sounds recorded
   at two volumes. Then a real Direct3D window with real keys on a Windows desktop of its own
@@ -87,8 +89,8 @@ handoff; keep it under two pages. Open work is in beads (`bd ready`), not here.
 - `python tools/devtest.py shot <name> "<frames>" <frame:button> ...` gives a picture sheet.
   `--boot` starts at power-on. Example, the Graphics page: `shot graphics "280"
   10:down 40:down 90:cross 205:down 220:cross`.
-  `--fight` starts in the first fight (`start` opens the Pause menu); `--fight2` and `--fight3` force
-  the other two Pause menus: `shot p "100" --fight 20:start 50:down 65:cross`.
+  `--fight`, `--movie`, `--survival` and `--versus` start in play, where `start` opens the Pause menu:
+  `shot p "100" --fight 20:start 50:down 65:cross`. `--japanese` has the game's menus in Japanese.
 - The fight checks need `work/g1_brawl.state`, which is ignored and only on this computer.
 - `python tools/devtest.py window` is a visible window for a person. Ask the owner first.
 - After changing `probes.txt`: copy it to `ps2-native-recomp/games/bouncer/`, then run
@@ -125,14 +127,7 @@ handoff; keep it under two pages. Open work is in beads (`bd ready`), not here.
 
 ## Next step
 
-`bouncer-hs6.4`. The Pause menu entry is done (212d3b1): tile, all pages, changes, resume and pause
-again in all three menus by pad, and in the fight menu by keys and mouse in a window. Left, in this order:
-1. The glyph check in Japanese menus, the only other language (`OPTIONS_MENU_RE.md` section 13). Our
-   Options tile draws right there. Look at our pages and at the Pause menu, then fix the device
-   prompts as section 13 proposes, and add a check.
-2. Menus 2 and 3 were only forced (the kind changed in a copy of the fight state). See them where the
-   game uses them: `work/re/story.py` plays from power-on with Cross and writes
-   `build/devtest/shots/story.png`; press START in a scene. File a bead if none is reachable by script.
-3. Close the bead with its evidence, and show the owner pictures of the pages in Options and Pause.
-
-Their ear and hands are still needed for sound and feel (`devtest.py window`); don't wait for it.
+The owner's PC Settings menu is in the Options and the Pause menus (`bouncer-hs6.4`, closed with its evidence), and pictures of
+it were sent on 2026-12-16. What is left of it needs a person: sound, feel, a real pad (`devtest.py window`, ask first). Next:
+1. `bouncer-hs6.5`: LOAD & SAVE and the game's other screens still show the console's symbols with keys or a mouse.
+2. Then the other goals in the table, by `bd ready`.
