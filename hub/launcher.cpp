@@ -30,6 +30,7 @@ static ULONG_PTR g_gdiplusToken;
 static std::wstring g_base, g_ini, g_art;
 static Bitmap *g_artBmp = nullptr;
 static int g_scale = 0;  // 0 auto (step down to hold 60 fps), 1..4 fixed
+static int g_upscaler = 1;  // 0 off, 1 auto, 2 spatial (Lanczos + RCAS), 3 sharp (cubic)
 static bool g_fullscreen = false, g_wide = false, g_settings = false;
 static int g_hover = -1;
 static int g_focus = 0;
@@ -38,6 +39,7 @@ static std::wstring g_disc, g_status, g_discStatus;
 static bool g_discOk = false;
 static RECT g_playRc, g_setRc, g_quitRc;
 static RECT g_optRc[2];
+static RECT g_upRc;
 static RECT g_resRc[5];  // Auto, 1x, 2x, 3x, 4x
 static RECT g_sPlayRc, g_sBackRc;
 
@@ -173,22 +175,51 @@ static int readKeysScale() {
     }
     return found;
 }
-static void writeKeysScale(int scale) {
-    std::wstring path = keysIniPath();
+static void writeKeysKeyValue(const std::wstring &path, const char *key, const std::string &value) {
     std::vector<std::string> lines;
     bool had = false, found = false;
-    const std::string value = scale <= 0 ? "auto" : std::to_string(scale);
+    const std::string prefix = std::string(key) + "=";
     { std::ifstream f(narrow(path)); std::string line; while (std::getline(f, line)) { had = true; if (!line.empty() && line.back() == '\r') line.pop_back(); lines.push_back(line); } }
     for (auto &line : lines) {
         std::string t;
         for (char ch : line) if (ch != ' ' && ch != '\t') t.push_back((char)std::tolower((unsigned char)ch));
-        if (t.rfind("scale=", 0) == 0) { line = "scale = " + value; found = true; }
+        if (t.rfind(prefix, 0) == 0) { line = std::string(key) + " = " + value; found = true; }
     }
-    if (!found) lines.push_back("scale = " + value);
+    if (!found) lines.push_back(std::string(key) + " = " + value);
     std::ofstream f(narrow(path), std::ios::trunc);
     if (!had) f << "# written by TheBouncerRecomp launcher\n";
     for (const auto &line : lines) f << line << "\n";
 }
+static void writeKeysScale(int scale) { writeKeysKeyValue(keysIniPath(), "scale", scale <= 0 ? "auto" : std::to_string(scale)); }
+static const char *upscalerKeyWord(int upscaler) {
+    static const char *const kWords[4] = {"off", "auto", "spatial", "sharp"};
+    return kWords[upscaler >= 0 && upscaler < 4 ? upscaler : 1];
+}
+static const wchar_t *upscalerLabel(int upscaler) {
+    static const wchar_t *const kNames[4] = { L"Off", L"Auto", L"Spatial (FSR-style)", L"Sharp (cubic)" };
+    return kNames[upscaler >= 0 && upscaler < 4 ? upscaler : 1];
+}
+static int parseUpscaler(const std::string &raw) {
+    std::string v;
+    for (char ch : raw) if (ch != ' ' && ch != '\t' && ch != '\r') v.push_back((char)std::tolower((unsigned char)ch));
+    if (v == "off" || v == "none" || v == "0") return 0;
+    if (v == "auto" || v == "1") return 1;
+    if (v == "spatial" || v == "fsr1" || v == "fsr" || v == "lanczos" || v == "2") return 2;
+    if (v == "sharp" || v == "cubic" || v == "3") return 3;
+    return -1;
+}
+static int readKeysUpscaler() {
+    std::ifstream f(narrow(keysIniPath()));
+    std::string line;
+    int found = -1;
+    while (std::getline(f, line)) {
+        std::string t;
+        for (char ch : line) if (ch != ' ' && ch != '\t' && ch != '\r') t.push_back((char)std::tolower((unsigned char)ch));
+        if (t.rfind("upscaler=", 0) == 0) { const int u = parseUpscaler(t.substr(9)); if (u >= 0) found = u; }
+    }
+    return found;
+}
+static void writeKeysUpscaler(int upscaler) { writeKeysKeyValue(keysIniPath(), "upscaler", upscalerKeyWord(upscaler)); }
 
 static void refreshDiscStatus() {
     g_discStatus = g_disc.empty() ? L"No disc selected." : validateDisc(g_disc);
@@ -208,17 +239,22 @@ static void loadIni() {
             if (v == "auto") g_scale = 0;
             else { try { g_scale = std::clamp(std::stoi(v), 0, 4); } catch (...) { g_scale = 0; } }
         }
+        else if (k == "upscaler") { int u = parseUpscaler(v); if (u >= 0) g_upscaler = u; }
     }
     int ks = readKeysScale();
     if (ks >= 0 && ks <= 4) g_scale = ks;
+    int ku = readKeysUpscaler();
+    if (ku >= 0 && ku <= 3) g_upscaler = ku;
     if (g_disc.empty() && exists(defaultDisc())) g_disc = defaultDisc();
     refreshDiscStatus();
 }
 static void saveIni() {
     std::ofstream f(narrow(g_ini), std::ios::trunc);
     f << "disc=" << narrow(g_disc) << "\nfullscreen=" << (g_fullscreen ? 1 : 0)
-      << "\nwidescreen=" << (g_wide ? 1 : 0) << "\nscale=" << g_scale << "\n";
+      << "\nwidescreen=" << (g_wide ? 1 : 0) << "\nscale=" << g_scale
+      << "\nupscaler=" << upscalerKeyWord(g_upscaler) << "\n";
     writeKeysScale(g_scale);
+    writeKeysUpscaler(g_upscaler);
 }
 
 static void pickDisc() {
@@ -254,6 +290,7 @@ static bool launchGame() {
     // Resolution is owned by games/bouncer/keys.ini; clear any inherited override
     // so the launcher and the in-game F1 settings stay in agreement.
     writeKeysScale(g_scale);
+    writeKeysUpscaler(g_upscaler);
     SetEnvironmentVariableW(L"PS2_SCALE", nullptr);
     SetEnvironmentVariableW(L"PS2_WINDOW_TITLE", L"The Bouncer");
     backupCard();
@@ -273,15 +310,17 @@ static bool launchGame() {
 
 static void layout() {
     g_playRc = { 600, 250, 964, 306 }; g_setRc = { 600, 320, 964, 376 }; g_quitRc = { 600, 390, 964, 446 };
-    g_optRc[0] = { 600, 204, 964, 254 }; g_optRc[1] = { 600, 264, 964, 314 };
-    for (int i = 0; i < 5; ++i) g_resRc[i] = { 600 + i * 73, 360, 600 + i * 73 + 68, 410 };
-    g_sPlayRc = { 600, 448, 964, 500 }; g_sBackRc = { 600, 512, 964, 564 };
+    g_optRc[0] = { 600, 190, 964, 236 }; g_optRc[1] = { 600, 242, 964, 288 };
+    g_upRc = { 600, 294, 964, 340 };
+    for (int i = 0; i < 5; ++i) g_resRc[i] = { 600 + i * 72, 374, 600 + i * 72 + 68, 414 };
+    g_sPlayRc = { 600, 438, 964, 486 }; g_sBackRc = { 600, 494, 964, 542 };
 }
 static int hit(POINT p, bool settings) {
     if (!settings) {
         if (PtInRect(&g_playRc, p)) return 0; if (PtInRect(&g_setRc, p)) return 1; if (PtInRect(&g_quitRc, p)) return 2;
     } else {
         for (int i = 0; i < 2; ++i) if (PtInRect(&g_optRc[i], p)) return 10 + i;
+        if (PtInRect(&g_upRc, p)) return 17;
         for (int i = 0; i < 5; ++i) if (PtInRect(&g_resRc[i], p)) return 12 + i;
         if (PtInRect(&g_sPlayRc, p)) return 1;
         if (PtInRect(&g_sBackRc, p)) return 2;
@@ -359,29 +398,30 @@ static void draw(Graphics &g) {
     } else {
         text(g, L"SETTINGS", 600, 118, 26, Color(255, 232, 236, 242), FontStyleBold, L"Bahnschrift");
         text(g, L"Display", 600, 170, 13, Color(255, 196, 36, 48), FontStyleBold);
-        auto row = [&](int i, const wchar_t *label, const wchar_t *value, bool active) {
-            RECT rc = g_optRc[i]; bool foc = g_settings && g_focus == i; SolidBrush b((active || foc) ? Color(255, 40, 54, 78) : Color(255, 22, 30, 44)); Pen p((foc || active) ? Color(255, 120, 240, 180) : Color(255, 66, 82, 108), foc ? 2.0f : 1.2f);
+        auto row = [&](RECT rc, bool foc, const wchar_t *label, const wchar_t *value, bool active) {
+            SolidBrush b((active || foc) ? Color(255, 40, 54, 78) : Color(255, 22, 30, 44)); Pen p((foc || active) ? Color(255, 120, 240, 180) : Color(255, 66, 82, 108), foc ? 2.0f : 1.2f);
             roundRect(g, Rect(rc.left, rc.top, rc.right - rc.left, rc.bottom - rc.top), 5, b, p);
-            text(g, label, (float)rc.left + 14, (float)rc.top + 13, 15, Color(255, 220, 226, 238));
+            text(g, label, (float)rc.left + 14, (float)rc.top + 10, 15, Color(255, 220, 226, 238));
             StringFormat sf; sf.SetAlignment(StringAlignmentFar); sf.SetLineAlignment(StringAlignmentCenter);
             FontFamily ff(L"Segoe UI"); Font f(&ff, 14, active ? FontStyleBold : FontStyleRegular, UnitPixel);
             SolidBrush tb(active ? Color(255, 120, 240, 180) : Color(255, 160, 172, 192));
             g.DrawString(value, -1, &f, RectF((float)rc.left, (float)rc.top, (float)(rc.right - rc.left - 14), (float)(rc.bottom - rc.top)), &sf, &tb);
         };
-        row(0, L"Fullscreen", g_fullscreen ? L"ON" : L"OFF", g_fullscreen);
-        row(1, L"Widescreen 16:9", g_wide ? L"ON" : L"OFF", g_wide);
-        text(g, L"Resolution", 600, 330, 13, Color(255, 196, 36, 48), FontStyleBold);
+        row(g_optRc[0], g_settings && g_focus == 0, L"Fullscreen", g_fullscreen ? L"ON" : L"OFF", g_fullscreen);
+        row(g_optRc[1], g_settings && g_focus == 1, L"Widescreen 16:9", g_wide ? L"ON" : L"OFF", g_wide);
+        row(g_upRc, g_settings && g_focus == 2, L"Output upscaler", upscalerLabel(g_upscaler), g_upscaler != 0);
+        text(g, L"Resolution", 600, 348, 13, Color(255, 196, 36, 48), FontStyleBold);
         for (int i = 0; i < 5; ++i) {
             RECT rc = g_resRc[i]; bool on = (g_scale == i);
-            bool rf = g_settings && g_focus == 2; SolidBrush b((on || rf) ? Color(255, 40, 54, 78) : Color(255, 22, 30, 44)); Pen p((on || rf) ? Color(255, 120, 240, 180) : Color(255, 66, 82, 108), (on || rf) ? 1.8f : 1.2f);
+            bool rf = g_settings && g_focus == 3; SolidBrush b((on || rf) ? Color(255, 40, 54, 78) : Color(255, 22, 30, 44)); Pen p((on || rf) ? Color(255, 120, 240, 180) : Color(255, 66, 82, 108), (on || rf) ? 1.8f : 1.2f);
             roundRect(g, Rect(rc.left, rc.top, rc.right - rc.left, rc.bottom - rc.top), 5, b, p);
             static const wchar_t *labels[5] = { L"Auto", L"1x native", L"2x sharp", L"3x high", L"4x ultra" };
             centered(g, labels[i], rc, i == 0 ? 15 : 13, on ? Color(255, 120, 240, 180) : Color(255, 220, 226, 238), on ? FontStyleBold : FontStyleRegular);
         }
-        text(g, L"Auto starts at 2x, steps down to 1x if needed for 60 fps. Settings apply on the next Play.", 600, 424, 11, Color(255, 125, 140, 162));
-        SolidBrush bs(Color(255, 196, 36, 48)); Pen ps(Color(255, 255, 110, 118), g_focus == 3 ? 2.4f : 1.4f);
-        roundRect(g, Rect(g_sPlayRc.left, g_sPlayRc.top, 364, 52), 6, bs, ps); centered(g, L"PLAY", g_sPlayRc, 20, Color(255, 255, 255, 255), FontStyleBold);
-        SolidBrush bq(g_focus == 4 ? Color(255, 40, 54, 78) : Color(255, 26, 35, 52)); Pen pback(g_focus == 4 ? Color(255, 120, 240, 180) : Color(255, 70, 86, 112), g_focus == 4 ? 2.2f : 1.4f); roundRect(g, Rect(g_sBackRc.left, g_sBackRc.top, 364, 52), 6, bq, pback);
+        text(g, L"Auto scale: 2x -> 1x to hold 60. Upscaler Auto uses spatial when enlarging.", 600, 420, 11, Color(255, 125, 140, 162));
+        SolidBrush bs(Color(255, 196, 36, 48)); Pen ps(Color(255, 255, 110, 118), g_focus == 4 ? 2.4f : 1.4f);
+        roundRect(g, Rect(g_sPlayRc.left, g_sPlayRc.top, 364, 48), 6, bs, ps); centered(g, L"PLAY", g_sPlayRc, 20, Color(255, 255, 255, 255), FontStyleBold);
+        SolidBrush bq(g_focus == 5 ? Color(255, 40, 54, 78) : Color(255, 26, 35, 52)); Pen pback(g_focus == 5 ? Color(255, 120, 240, 180) : Color(255, 70, 86, 112), g_focus == 5 ? 2.2f : 1.4f); roundRect(g, Rect(g_sBackRc.left, g_sBackRc.top, 364, 48), 6, bq, pback);
         centered(g, L"BACK", g_sBackRc, 16, Color(255, 226, 232, 242), FontStyleBold);
         text(g, L"Enter / click PLAY to start  ·  Esc / S back", 600, 590, 12, Color(255, 92, 108, 132));
     }
@@ -391,7 +431,8 @@ static void adjust(int dir) {
     if (!g_settings) return;
     if (g_focus == 0) g_fullscreen = !g_fullscreen;
     else if (g_focus == 1) g_wide = !g_wide;
-    else if (g_focus == 2) g_scale = (g_scale + dir + 5) % 5;
+    else if (g_focus == 2) g_upscaler = (g_upscaler + dir + 4) % 4;
+    else if (g_focus == 3) g_scale = (g_scale + dir + 5) % 5;
     else return;
     saveIni(); InvalidateRect(g_hwnd, nullptr, FALSE);
 }
@@ -404,9 +445,10 @@ static void activate(int n) {
     }
     if (n == 0) { g_fullscreen = !g_fullscreen; saveIni(); }
     else if (n == 1) { g_wide = !g_wide; saveIni(); }
-    else if (n == 2) { g_scale = (g_scale + 1) % 5; saveIni(); }
-    else if (n == 3) { launchGame(); return; }
-    else if (n == 4) { g_settings = false; g_focus = 0; }
+    else if (n == 2) { g_upscaler = (g_upscaler + 1) % 4; saveIni(); }
+    else if (n == 3) { g_scale = (g_scale + 1) % 5; saveIni(); }
+    else if (n == 4) { launchGame(); return; }
+    else if (n == 5) { g_settings = false; g_focus = 0; }
     InvalidateRect(g_hwnd, nullptr, FALSE);
 }
 static void pad_poll() {
@@ -414,7 +456,7 @@ static void pad_poll() {
     XINPUT_STATE xs{}; if (XInputGetState(0, &xs) != ERROR_SUCCESS) return;
     WORD b = xs.Gamepad.wButtons, pressed = b & ~g_padPrev; g_padPrev = b;
     if (!pressed) return;
-    int top = g_settings ? 4 : 2;
+    int top = g_settings ? 5 : 2;
     if (pressed & XINPUT_GAMEPAD_DPAD_UP) { g_focus = g_focus == 0 ? top : g_focus - 1; InvalidateRect(g_hwnd, nullptr, FALSE); }
     if (pressed & XINPUT_GAMEPAD_DPAD_DOWN) { g_focus = g_focus == top ? 0 : g_focus + 1; InvalidateRect(g_hwnd, nullptr, FALSE); }
     if (pressed & XINPUT_GAMEPAD_DPAD_LEFT) adjust(-1);
@@ -440,6 +482,7 @@ static LRESULT CALLBACK proc(HWND h, UINT m, WPARAM w, LPARAM l) {
         } else {
             if (n == 10) { g_fullscreen = !g_fullscreen; saveIni(); }
             else if (n == 11) { g_wide = !g_wide; saveIni(); }
+            else if (n == 17) { g_upscaler = (g_upscaler + 1) % 4; saveIni(); }
             else if (n >= 12 && n <= 16) { g_scale = n - 12; saveIni(); }
             else if (n == 1) { launchGame(); }
             else if (n == 2) { g_settings = false; g_focus = 0; }
@@ -447,7 +490,7 @@ static LRESULT CALLBACK proc(HWND h, UINT m, WPARAM w, LPARAM l) {
         }
         return 0; }
     case WM_KEYDOWN: {
-        int top = g_settings ? 4 : 2;
+        int top = g_settings ? 5 : 2;
         if (w == VK_ESCAPE) { if (g_settings) { g_settings = false; g_focus = 0; InvalidateRect(h, nullptr, FALSE); } else PostQuitMessage(0); }
         else if (w == VK_RETURN) activate(g_focus);
         else if (w == 'S') { g_settings = !g_settings; g_focus = 0; InvalidateRect(h, nullptr, FALSE); }

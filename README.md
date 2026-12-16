@@ -96,13 +96,16 @@ has not been exercised with a physical pad yet.
 
 ## Settings and performance
 
-- Launcher `SETTINGS`: Fullscreen, Widescreen 16:9, and internal render scale
+- Launcher `SETTINGS`: Fullscreen, Widescreen 16:9, **Output upscaler**
+  (Off / Auto / Spatial FSR-style / Sharp cubic), and internal render scale
   **Auto** (default: starts at 2x, precompiles 2x/1x, steps down to 1x only
   if sustained frames miss 60, i.e. 20 of the last 30) or fixed 1x–4x. These
   are saved in `launcher.ini`; the
-  resolution choice is also written to `games/bouncer/keys.ini`, which the
-  runtime uses as the source of truth for `scale`. Fixed 4x is available but
-  still below 60 fps on the reference RTX 4070 SUPER.
+  resolution and upscaler choices are also written to
+  `games/bouncer/keys.ini` (`scale`, `upscaler`), which the runtime uses as
+  the source of truth. `PS2_UPSCALER` and `PS2_WINDOW_SIZE=WxH` are developer
+  overrides for tests. Fixed 4x is available but still below 60 fps on the
+  reference RTX 4070 SUPER.
 - F1 overlay: interim **PC SETTINGS** grouping for System, Display and Controls
   rows (resolution, picture look, 2D text sharpness, overscan, fullscreen,
   keys, quick save/load, quit). It is host-drawn over the paused game, **not**
@@ -112,9 +115,12 @@ has not been exercised with a physical pad yet.
   60 fps patch or interpolation is enabled. Measurements are in
   [docs/PERF_BASELINE.md](docs/PERF_BASELINE.md) and
   [docs/PORT_GOALS.md](docs/PORT_GOALS.md).
-- Native upscaling: internal render scale and picture-look filters exist, but
-  a distinct output upscaler/resolution setting and spatial upscaler pass are
-  planned in [docs/UPSCALING_PLAN.md](docs/UPSCALING_PLAN.md) (G6).
+- Native upscaling: first slice exists — separate `upscaler` setting
+  (Off/Auto/Spatial/Sharp) in launcher and F1 overlay, and a spatial
+  Lanczos2 + RCAS-style present pass; 1080p/1440p/3440x1440/4K state tests hold
+  60 fps on the reference GPU. Present-output visual matrix and window/output
+  resolution UI remain open; see [docs/UPSCALING_PLAN.md](docs/UPSCALING_PLAN.md)
+  (G6).
 - Widescreen 16:9 is exposed as a flag, but gameplay, HUD, menus and movies
   have not been verified at 16:9/21:9.
 

@@ -117,3 +117,25 @@ upscaler, no output test matrix and no acceptance gate for modern resolutions.
 - 2026-12-16: plan added, gate G6 opened. Current (`Auto scale + G4
   save-resume`) still has only the existing `look` filters; no FSR/NIS pass,
   no output upscaler setting and no output-resolution test matrix yet.
+- 2026-12-16 (phase 1-2 first slice, `patches/0003-output-upscaler.patch`):
+  - `keys.ini` setting `upscaler = off|auto|spatial|sharp` (default `auto`),
+    overridden for a run by `PS2_UPSCALER`; parsed/written by host/keymap,
+    logged at startup as `[video] output upscaler: ...`.
+  - Launcher SETTINGS includes `Output upscaler` (Off/Auto/Spatial
+    (FSR-style)/Sharp (cubic)) and writes both `launcher.ini` and `keys.ini`;
+    F1 overlay has `Display / Output upscaler: < ... >` cycling and writing
+    `keys.ini`.
+  - `blit.wgsl`: `sharp_scene` now takes a Lanczos2 weight path plus the
+    existing contrast-adaptive sharpening (RCAS-style); video-options bits
+    3..4 choose off/auto/spatial/sharp. `auto` uses spatial when enlarging
+    with the sharp look; `off` keeps the previous `look` path unchanged.
+  - Test hook `PS2_WINDOW_SIZE=WxH` sets the initial window size (useful for
+    the output-resolution matrix; not yet a launcher setting).
+  - Windowed real-time tests, 299 brawl-state frames, internal Auto 2x,
+    sequential runs: 1080p auto **60.29 fps** (p50/p99 16.59/16.67 ms,
+    0 late/0 missed), 1080p spatial **60.23 fps** (16.61/16.69 ms, 0/0),
+    1440p auto **60.20 fps**, 3440x1440 auto **60.25 fps**, 4K auto
+    **60.27 fps**, all ratio 1.00; local logs/reports `work/g6_*`.
+  - Limitation found: `--frames-dir` captures the internal GS picture
+    (`1280x896` at 2x), not the present-pass window output, so the visual
+    comparison screenshots still need a present-output capture route.

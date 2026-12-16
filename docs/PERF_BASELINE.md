@@ -185,6 +185,29 @@ device events 0x1100, audio dry 8 times) and an early wrong Auto step-down
 since fixed. Its pacing numbers are not used; capture screenshots separately
 from the real-time pacing route.
 
+## Output upscaler matrix (2026-12-16, `PS2_WINDOW_SIZE` + `PS2_UPSCALER`)
+
+Windowed real-time state tests from `work/g1_brawl.state`, 299 frames each,
+internal Auto held at 2x, `PS2_LOOK=sharp_edges`, D3D12, sequential runs (not
+parallel, to avoid GPU contention). `auto` uses the new spatial Lanczos2 +
+RCAS-style present pass when enlarging with the sharp look; `off` keeps the
+previous look path; `spatial` forces it. All rows were 0 late / 0 missed with
+ratio 1.00:
+
+| Output window | Upscaler | fps | p50 ms | p99 ms | worst ms | log/report |
+|---|---|---:|---:|---:|---:|---|
+| 1920x1080 | auto | **60.29** | 16.59 | 16.67 | 16.69 | `work/g6_1080p_auto300*` |
+| 1920x1080 | spatial | **60.23** | 16.61 | 16.69 | 16.72 | `work/g6_1080p_spatial300*` |
+| 2560x1440 | auto | **60.20** | 16.61 | 16.69 | 16.71 | `work/g6_1440p_auto300*` |
+| 3440x1440 | auto | **60.25** | 16.60 | 16.68 | 16.69 | `work/g6_uw1440_auto300*` |
+| 3840x2160 | auto | **60.27** | 16.59 | 16.68 | 16.69 | `work/g6_4k_auto300*` |
+
+The default 960x720 window at 2x internal still uses the existing reducing
+path (`reduced_scene`), so the spatial pass only activates when the output is
+larger than the internal picture (1080p and above here, or 1x internal in a
+720p+ window). Visual present-output screenshots are still open: `--frames-dir`
+captures the internal GS picture, not the window blit.
+
 ## Headless throughput baseline (still valid as a throughput number only)
 
 Earlier corrected headless run from boot: 30,000 frames in 135.09 s (3.70x

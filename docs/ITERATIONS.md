@@ -179,3 +179,21 @@
   (internal render scale vs output upscaling, spatial FSR1/NIS-style pass
   recommended first, phased settings/present-pass/test-matrix plan). Not
   implemented yet.
+
+## Iteration 11 - G6 native upscaling first slice
+
+- Added `upscaler = off|auto|spatial|sharp` (default `auto`) to keys/keymap,
+  launcher SETTINGS (`Output upscaler`), F1 overlay (`Display / Output
+  upscaler`) and `PS2_UPSCALER` override; runner logs the choice. New
+  `PS2_WINDOW_SIZE=WxH` test hook sets the initial window size.
+- Added a spatial Lanczos2 + contrast-adaptive sharpening (RCAS-style) path to
+  the present-pass `blit.wgsl`; video options bits 3-4 select it. `auto` uses
+  spatial when enlarging with the sharp look; `off` preserves the old look.
+- Real-time state tests at 2x internal (299 frames each, sequential):
+  1080p auto 60.29 fps, 1080p spatial 60.23 fps, 1440p auto 60.20 fps,
+  3440x1440 auto 60.25 fps, 4K auto 60.27 fps; all p50 ~16.60 ms, 0 late/0
+  missed, ratio 1.00. Launcher rebuilt; selftest still passes.
+- New `patches/0003-output-upscaler.patch` applies after 0001+0002 (verified
+  in a clean worktree). `--frames-dir` was found to capture the internal GS
+  picture, not the window output, so present-output visual comparison remains
+  the next G6 gap.

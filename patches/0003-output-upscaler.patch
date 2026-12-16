@@ -1,0 +1,312 @@
+--- a/host/keymap.hpp
++++ b/host/keymap.hpp
+@@ -34,6 +34,7 @@
+     int mouse_invert = 0;      // 0 none, 1 left-right, 2 up-down, 3 both
+     double mouse_deadzone = 0; // 0 to 0.9: how far the stick jumps out as soon as the mouse moves
+     int look = -1;             // the picture look (F2) written in keys.ini, -1 when the file has no 'look' line
++    int upscaler = 1;          // output upscaling pass: 0 off (use look), 1 auto, 2 spatial (Lanczos + RCAS), 3 sharp (cubic); default auto
+     int scale = 0;             // the inner resolution used at the next start: 0 auto (step down to hold 60 fps), 1 to 4 fixed; default auto
+     int sharp_2d = -1;         // how upscaled 2D art is filtered (0 soft, 1 sharp, 2 sharpest) at the next start, -1 when the file has no line
+     std::string pace;          // the picture pace ('30', '60', 'off', ...; ps2/pace.hpp) used at the next start, "" when the file has no 'pace' line
+@@ -46,6 +47,15 @@
+ const char *look_word(int look);           // the word written in keys.ini
+ // keys.ini text with its 'look' line set to `look` (other lines untouched; the line is added at the end when missing)
+ std::string with_look(const std::string &file_text, int look);
++// Output upscaling pass (separate from internal scale): off, auto, spatial (Lanczos + RCAS) or sharp (cubic).
++constexpr int kUpscalerCount = 4;
++constexpr int kDefaultUpscaler = 1;
++const char *upscaler_name(int upscaler);   // "Auto", "Spatial (FSR-style)", ...
++const char *upscaler_word(int upscaler);   // "off", "auto", "spatial", "sharp"
++std::string with_upscaler(const std::string &file_text, int upscaler);
++int parse_upscaler_word(const std::string &word);  // -1 when it is not an upscaler word or number
++// settings for a run: PS2_UPSCALER overrides keys.ini like PS2_LOOK does
++int upscaler_from_word(const std::string &word);
+ // the same for the 'scale' line (the quick menu's resolution, used when the game starts the next time)
+ std::string with_scale(const std::string &file_text, int scale);
+ // the same for the 'sharp_2d' line (the quick menu's 2D art filter, used when the game starts the next time)
+--- a/host/keymap.cpp
++++ b/host/keymap.cpp
+@@ -130,6 +130,27 @@
+     return words[look < 0 || look >= kLookCount ? 0 : look];
+ }
+ 
++const char *upscaler_name(int upscaler) {
++    static const char *const names[kUpscalerCount] = {"Off", "Auto", "Spatial (FSR-style)", "Sharp (cubic)"};
++    return names[upscaler >= 0 && upscaler < kUpscalerCount ? upscaler : kDefaultUpscaler];
++}
++
++const char *upscaler_word(int upscaler) {
++    static const char *const words[kUpscalerCount] = {"off", "auto", "spatial", "sharp"};
++    return words[upscaler >= 0 && upscaler < kUpscalerCount ? upscaler : kDefaultUpscaler];
++}
++
++int parse_upscaler_word(const std::string &word) {
++    const std::string v = squash(word);
++    if (v == "off" || v == "none" || v == "0") return 0;
++    if (v == "auto" || v == "1") return 1;
++    if (v == "spatial" || v == "fsr1" || v == "fsr" || v == "lanczos" || v == "2") return 2;
++    if (v == "sharp" || v == "cubic" || v == "3") return 3;
++    return -1;
++}
++
++int upscaler_from_word(const std::string &word) { return parse_upscaler_word(word); }
++
+ namespace {
+ // keys.ini text with its `name` line set to `line` (other lines untouched; the line is added at the end when missing). When the name
+ // stands on several lines the last one is replaced, because the reader lets a later line win.
+@@ -158,6 +179,9 @@
+ }  // namespace
+ 
+ std::string with_look(const std::string &file_text, int look) { return with_line(file_text, "look", std::string("look = ") + look_word(look)); }
++std::string with_upscaler(const std::string &file_text, int upscaler) {
++    return with_line(file_text, "upscaler", std::string("upscaler = ") + upscaler_word(upscaler));
++}
+ 
+ std::string with_scale(const std::string &file_text, int scale) {
+     return with_line(file_text, "scale", std::string("scale = ") + (scale <= 0 ? "auto" : std::to_string(scale)));
+@@ -279,6 +303,12 @@
+             else config.look = found;
+             continue;
+         }
++        if (name == "upscaler") {
++            const int found = parse_upscaler_word(value);
++            if (found < 0) bad("upscaler is off, auto, spatial (or fsr1) or sharp, ignored");
++            else config.upscaler = found;
++            continue;
++        }
+         if (name == "scale") {
+             const std::string v = squash(value);
+             if (v == "auto" || v == "0") config.scale = 0;
+@@ -390,6 +420,11 @@
+         "#   soft          a smooth blend, like an old TV\n"
+         "#   soft_edges    soft, and the jagged stairs along edges are smoothed\n"
+         "look = " + std::string(look_word(kDefaultLook)) + "\n"
++        "\n# Output upscaling (separate from the inner resolution and from look): how the finished picture is enlarged to the window or\n"
++        "# desktop. off leaves it to look; auto uses the spatial pass when enlarging with the sharp look; spatial is a Lanczos + RCAS\n"
++        "# style pass (also accepted as fsr1); sharp is the cubic Catmull-Rom + adaptive sharpening pass. PS2_UPSCALER wins over this\n"
++        "# line for a run.\n"
++        "upscaler = " + std::string(upscaler_word(kDefaultUpscaler)) + "\n"
+         "\n# The inner resolution: auto, or 1, 2, 3 or 4 times the console's (sharper, and more work for the graphics chip). Auto starts\n"
+         "# at 2x and steps down to 1x only when 20 of the last 30 frames miss 60 frames a second (fixed 3x/4x stay explicit). Used\n"
+         "# when the game starts; the quick menu (F1) writes it here. PS2_SCALE, when it is set, wins over this line (integer, or auto).\n"
+--- a/host/quickmenu.hpp
++++ b/host/quickmenu.hpp
+@@ -13,7 +13,7 @@
+ namespace quickmenu {
+ 
+ enum class Command {
+-    none, resume, save, load, look, scale, sharp_2d, overscan, fullscreen, keys, quit,
++    none, resume, save, load, look, upscaler, scale, sharp_2d, overscan, fullscreen, keys, quit,
+     change_keys,   // the main menu's entry that opens the keys page (the menu switches page by itself)
+     key_edit,      // keys page: the highlighted line waits for a key (capturing() is true from now on)
+     key_defaults   // keys page: put back the default keys (asked once, like Quit)
+@@ -22,6 +22,7 @@
+ // What the entries show; the window fills it in before each drawing.
+ struct Values {
+     std::string look;       // "Sharp + smooth edges"
++    std::string upscaler;   // "Auto", "Spatial (FSR-style)", "Sharp (cubic)", "Off"
+     int scale_now = 1;      // the inner resolution the game runs at
+     int scale_next = 1;     // the one written in keys.ini for the next start
+     bool scale_locked = false;  // PS2_SCALE is set: keys.ini does not count
+--- a/host/quickmenu.cpp
++++ b/host/quickmenu.cpp
+@@ -107,11 +107,11 @@
+     "..... ..... .#... #.#.# ...#. ..... ..... .....",  // ~
+ };
+ 
+-constexpr int kEntries = 11;
+-constexpr Command kCommands[kEntries] = {Command::resume,   Command::save,       Command::load, Command::look,        Command::scale,
++constexpr int kEntries = 12;
++constexpr Command kCommands[kEntries] = {Command::resume,   Command::save,       Command::load, Command::look,        Command::upscaler, Command::scale,
+                                          Command::sharp_2d, Command::overscan,   Command::fullscreen, Command::keys, Command::change_keys, Command::quit};
+ // the program's key for the same thing, shown dim at the right end of the entry
+-constexpr const char *kKeys[kEntries] = {"F1", "F5", "F8", "F2", "", "", "", "F11", "", "", ""};
++constexpr const char *kKeys[kEntries] = {"F1", "F5", "F8", "F2", "", "", "", "", "F11", "", "", ""};
+ constexpr int kVisibleRows = 11;  // lines of the keys page shown at once; the page scrolls
+ constexpr int kKeysPageChars = 58;
+ 
+@@ -146,6 +146,7 @@
+     case Command::save: return "System   / Quick save";
+     case Command::load: return "System   / Quick load";
+     case Command::look: return "Display  / Picture look:  < " + v.look + " >";
++    case Command::upscaler: return "Display  / Output upscaler:  < " + v.upscaler + " >";
+     case Command::scale: {
+         if (v.scale_next <= 0) return std::string("Display  / Resolution:  < Auto (now ") + std::to_string(v.scale_now) + "x) >";
+         const char *label = v.scale_next == 1 ? "1x (480p)" : v.scale_next == 2 ? "2x (720p)" : v.scale_next == 3 ? "3x (1080p)" : "4x (4K)";
+@@ -245,7 +246,7 @@
+ Command Menu::side() const {
+     if (page_ == Page::keys) return Command::none;
+     const Command c = kCommands[selected_];
+-    return c == Command::look || c == Command::scale || c == Command::sharp_2d || c == Command::overscan || c == Command::fullscreen ? c : Command::none;
++    return c == Command::look || c == Command::upscaler || c == Command::scale || c == Command::sharp_2d || c == Command::overscan || c == Command::fullscreen ? c : Command::none;
+ }
+ 
+ bool Menu::select_at(int x, int y) {
+--- a/host/window.cpp
++++ b/host/window.cpp
+@@ -127,11 +127,15 @@
+ // change). The choice sits in keys.ini ('look = ...'); PS2_LOOK=0..5 or a look word overrides it for a run and is not written.
+ int g_look = keymap::kDefaultLook;
+ bool g_look_forced = false;
++// Output upscaling pass (bits 3..4 of video_options): 0 off, 1 auto, 2 spatial (Lanczos + RCAS), 3 sharp (cubic).
++int g_upscaler = keymap::kDefaultUpscaler;
++bool g_upscaler_forced = false;
+ constexpr int kOverscanCount = 5;  // 0=off, 1=3%, 2=5%, 3=7%, 4=10%
+ int g_overscan = 0;
+ 
+ void apply_video_options() {
+-    ps2::set_video_options(static_cast<std::uint32_t>(g_look) | (static_cast<std::uint32_t>(g_overscan) << 8));
++    ps2::set_video_options(static_cast<std::uint32_t>(g_look) | (static_cast<std::uint32_t>(std::clamp(g_upscaler, 0, keymap::kUpscalerCount - 1)) << 3) |
++                           (static_cast<std::uint32_t>(g_overscan) << 8));
+ }
+ 
+ // The title shows the speed; for a few seconds after F5, F8 or F9 a message is put in front of it.
+@@ -537,6 +541,8 @@
+     g_keys = config;
+     if (!g_look_forced && config.look >= 0) g_look = config.look;
+     g_keys.look = g_look;
++    if (!g_upscaler_forced) g_upscaler = std::clamp(config.upscaler, 0, keymap::kUpscalerCount - 1);
++    g_keys.upscaler = g_upscaler;
+     apply_video_options();
+     remember_keys_time();
+     std::fprintf(stderr, "[keys] %s: %s%zu problem%s; mouse stick %s\n", g_keys_path.c_str(), have ? "read, " : "defaults, ", problems.size(),
+@@ -921,6 +927,7 @@
+         g_scale_next = g_scale_auto ? 0 : g_scale_now;
+         quickmenu::Values v;
+         v.look = keymap::look_name(g_look);
++        v.upscaler = keymap::upscaler_name(g_upscaler);
+         v.scale_now = g_scale_now;
+         v.scale_next = g_scale_next;
+         v.scale_locked = g_scale_locked;
+@@ -1104,6 +1111,16 @@
+         ps2::quick_request(ps2::QuickKey::load);
+         return;
+     case Command::look: cycle_look(step); break;
++    case Command::upscaler: {
++        g_upscaler = (g_upscaler + step + keymap::kUpscalerCount) % keymap::kUpscalerCount;
++        g_keys.upscaler = g_upscaler;
++        apply_video_options();
++        if (!g_upscaler_forced) rewrite_keys_file([this_upscaler = g_upscaler](const std::string &t) { return keymap::with_upscaler(t, this_upscaler); }, "output upscaler");
++        set_notice(std::string("Output upscaler: ") + keymap::upscaler_name(g_upscaler) +
++                   (g_upscaler_forced ? " (PS2_UPSCALER sets this run)" : ""));
++        std::fprintf(stderr, "[menu] output upscaler: %s (%d)\n", keymap::upscaler_word(g_upscaler), g_upscaler);
++        break;
++    }
+     case Command::scale: {
+         // choices in order: 1x, 2x, 3x, 4x, auto (0)
+         const int current = static_cast<int>(ps2::video_scale());
+@@ -1953,7 +1970,14 @@
+             if (word == keymap::look_word(i) || word == std::to_string(i)) g_look = i, g_look_forced = true;
+         if (!g_look_forced) std::fprintf(stderr, "[video] PS2_LOOK=%s is not crisp, crisp_edges, soft, soft_edges, sharp, sharp_edges or 0 to 5, ignored\n", word.c_str());
+     }
++    if (const std::string word = ps2::os::env("PS2_UPSCALER"); !word.empty()) {
++        const int found = keymap::upscaler_from_word(word);
++        if (found >= 0) g_upscaler = found, g_upscaler_forced = true;
++        else std::fprintf(stderr, "[video] PS2_UPSCALER=%s is not off, auto, spatial (fsr1) or sharp, ignored\n", word.c_str());
++    }
+     load_keys();
++    std::fprintf(stderr, "[video] output upscaler: %s (%d)%s\n", keymap::upscaler_word(g_upscaler), g_upscaler,
++                 g_upscaler_forced ? " from PS2_UPSCALER" : " from keys.ini/default");
+     // The inner resolution: PS2_SCALE when it is set, else the 'scale' line of keys.ini (the quick menu writes it), else auto. Auto
+     // starts at 4x and steps down to hold 60 fps (auto_scale_frame). It is read when the graphics start (run_window, after this),
+     // so setting it here is in time.
+@@ -2002,7 +2026,19 @@
+ #endif
+     g_game_title = ps2::os::env("PS2_WINDOW_TITLE");
+     const std::string initial_title = g_game_title.empty() ? g_speed_title : g_game_title + "   |   " + g_speed_title;
+-    g_window = SDL_CreateWindow(initial_title.c_str(), SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, ps2::g_options.widescreen ? 1280 : 960, 720, flags);
++    int window_w = ps2::g_options.widescreen ? 1280 : 960, window_h = 720;
++    if (const std::string size = ps2::os::env("PS2_WINDOW_SIZE"); !size.empty()) {
++        int w = 0, h = 0;
++        char tail = 0;
++        if (std::sscanf(size.c_str(), "%dx%d%c", &w, &h, &tail) == 2 && w >= 320 && h >= 240 && w <= 7680 && h <= 4320) {
++            window_w = w;
++            window_h = h;
++            std::fprintf(stderr, "[window] window size %dx%d from PS2_WINDOW_SIZE\n", w, h);
++        } else {
++            std::fprintf(stderr, "[window] PS2_WINDOW_SIZE=%s is not WxH (for example 1920x1080), ignored\n", size.c_str());
++        }
++    }
++    g_window = SDL_CreateWindow(initial_title.c_str(), SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, window_w, window_h, flags);
+     if (!g_window) {
+         std::fprintf(stderr, "SDL: %s\n", SDL_GetError());
+         return false;
+--- a/runtime/src/gs/gpu/blit.wgsl
++++ b/runtime/src/gs/gpu/blit.wgsl
+@@ -76,6 +76,22 @@
+     return vec4<f32>(-0.5 * f3 + f2 - 0.5 * f, 1.5 * f3 - 2.5 * f2 + 1.0, -1.5 * f3 + 2.0 * f2 + 0.5 * f, 0.5 * f3 - 0.5 * f2);
+ }
+ 
++// Lanczos2 (a windowed sinc) for the spatial output upscaler: sharper than a bilinear blend with less
++// ringing than Catmull-Rom on hard 2D edges, then the same contrast-adaptive sharpening pass.
++fn lanczos2(x: f32) -> f32 {
++    let ax = abs(x);
++    if (ax < 0.0001) { return 1.0; }
++    if (ax >= 2.0) { return 0.0; }
++    let px = 3.14159265358979 * ax;
++    return (sin(px) / px) * (sin(px * 0.5) / (px * 0.5));
++}
++
++fn lanczos2_weights(f: f32) -> vec4<f32> {
++    let w = vec4<f32>(lanczos2(1.0 + f), lanczos2(f), lanczos2(1.0 - f), lanczos2(2.0 - f));
++    let sum = w.x + w.y + w.z + w.w;
++    return w * (1.0 / max(sum, 0.0001));
++}
++
+ // Bilinear weights over the four source columns (or rows) -1, 0, 1, 2 around the pixel at floor(p), for a position u (in pixels
+ // from floor(p), between -1 and 2).
+ fn linear_weights(u: f32) -> vec4<f32> {
+@@ -98,7 +114,7 @@
+ // indexed while running was slower on the Intel chip), and the cubic and the four neighbour blends are all taken from them.
+ // With `edges` the edge smoothing follows (edge_aa), and the five source pixels its test reads, which always lie in this 4x4 block,
+ // are taken from these reads: the same values, without reading them again.
+-fn sharp_scene(uv: vec2<f32>, edges: bool) -> vec3<f32> {
++fn sharp_scene(uv: vec2<f32>, edges: bool, spatial: bool) -> vec3<f32> {
+     let size = vec2<f32>(f32(blit.width), f32(blit.height));
+     let p = uv * size - 0.5;
+     let origin = floor(p);
+@@ -156,8 +172,8 @@
+     }
+     // one screen pixel in source pixels (at most one source pixel, so the neighbours stay inside the 4x4 block)
+     let d = clamp(size / vec2<f32>(f32(blit.out_width), f32(blit.out_height)), vec2<f32>(0.0), vec2<f32>(0.99));
+-    let cx = catmull_rom(f.x);
+-    let cy = catmull_rom(f.y);
++    let cx = select(catmull_rom(f.x), lanczos2_weights(f.x), spatial);
++    let cy = select(catmull_rom(f.y), lanczos2_weights(f.y), spatial);
+     let lx = linear_weights(f.x);
+     let ly = linear_weights(f.y);
+     let wxm = linear_weights(f.x - d.x);
+@@ -326,11 +342,30 @@
+     if (blit.width > blit.out_width + blit.out_width / 16u || blit.height > blit.out_height + blit.out_height / 16u) {
+         return vec4<f32>(clamp(reduced_scene(uv), vec3<f32>(0.0), vec3<f32>(1.0)), 1.0);
+     }
+-    if ((blit.options & 4u) != 0u) {
+-        c = sharp_scene(uv, (blit.options & 1u) != 0u);
++    // Output upscaler (bits 3..4): 0 off (look decides), 1 auto (spatial when enlarging with the sharp look),
++    // 2 spatial (Lanczos2 + adaptive sharpen / RCAS-style), 3 sharp (Catmull-Rom cubic + adaptive sharpen).
++    let upscaler = (blit.options >> 3u) & 3u;
++    let enlarging = blit.width < blit.out_width || blit.height < blit.out_height;
++    let edges = (blit.options & 1u) != 0u;
++    let sharp_look = (blit.options & 6u) == 4u;
++    var use_sharp = sharp_look;
++    var spatial = false;
++    if (enlarging) {
++        if (upscaler == 2u) {
++            use_sharp = true;
++            spatial = true;
++        } else if (upscaler == 3u) {
++            use_sharp = true;
++            spatial = false;
++        } else if (upscaler == 1u && sharp_look) {
++            spatial = true;
++        }
++    }
++    if (use_sharp) {
++        c = sharp_scene(uv, edges, spatial);
+     } else {
+         c = scene(uv);
+-        if ((blit.options & 1u) != 0u) { c = edge_aa(uv, c); }
++        if (edges) { c = edge_aa(uv, c); }
+     }
+     return vec4<f32>(clamp(c, vec3<f32>(0.0), vec3<f32>(1.0)), 1.0);
+ }
