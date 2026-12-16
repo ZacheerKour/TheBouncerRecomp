@@ -178,11 +178,36 @@ working image returns `Verified: The Bouncer (USA), SLUS-20069.`.
 - No tests yet for the game's own config/save isolation against PC Settings,
   because PC Settings does not exist yet. The memory-card save flow above is
   the game's original save path and was verified only on a scratch card.
-- Save-resume route attempt (scripted, headless): title START at frame 3500,
-  Cross at 4200 (Story sub-menu), Down at 4550 (LOAD GAME), Cross at 4900,
-  Cross at 5200 (choose card SLOT 1). `bouncer.ps2` then reports no save data
-  for the title; a copy of `testcard.ps2` lists save slot `01` with Play Time
-  `0:02` and Clear `0`, but the confirmation/load step has not been reached
-  yet (Cross at 6200 did not open a prompt). Keep this under G4.
+- **Save-resume completed by script (2026-12-16).** `testcard.ps2` slot 01
+  (`Play Time 0:02`) is a save written from the main-menu Options screen
+  before story progress existed: Title > STORY MODE > LOAD GAME shows it as
+  `Not Applicable` and Cross is ignored (Down and Triangle do respond), while
+  Options > LOAD & SAVE > LOAD still reaches `Loading complete.`. A real Story
+  save was made from the post-battle flow: from `work/g1_brawl.state`, Square
+  attacks every 50 frames from 28700-33700 cleared the first brawl; Points
+  Exchange appeared (frame ~34000), Left + Cross on OK opened the story Save
+  screen showing Current Data `Play Time 0:06`, `Bar - "Fate"` (frame 34500);
+  on a freshly formatted scratch card, Left + Cross on SAVE, Cross on SLOT 1,
+  Cross on save area 01, then Left + Cross on the format-YES prompt (the state
+  carried the old card's unformatted marker) gave `Saving complete.` and slot
+  01 with icons, `Play Time 0:07`, `Bar - "Fate"` (frames 38200-41400). Card
+  file `g4_fmt21.ps2` hash `F4AF1862AE85C1C864EC8F347331671AE80F16C269BF5A8760BD0E2C244F38D7`;
+  runtime log showed 2734 page reads, 1362 page writes, 131 block erases.
+  **Quit and resume:** copied that card to `g4_resume_story3.ps2`, booted a
+  new process with no state, script: START 3500, Cross 4200 (Story sub-menu),
+  Down 4550 (LOAD GAME), Cross 4900 (slot select), Cross 5200 (SLOT 1). At
+  frame 6600 slot 01 lists icons, `Play Time 0:07`, `Bar - "Fate"`; Cross
+  7000 opens `If you load now, your current data will be lost. Do you wish to
+  continue?` (NO highlighted); Left 7500 selects YES; Cross 7900 shows
+  `Loading data...` -> `Loading complete.` (frame 8300); Cross 8600 dismisses
+  OK; frames 9000-14400 show the bar scene/story resuming (Sion in the bar,
+  neon sign, brawl room, subtitle `Look, I'm in a hurry.`) instead of the
+  title. Card use on that load: 311 page reads, 0 page writes, 0 erases.
+  Evidence frames/logs are in `work/g4_storysave_final2/`,
+  `work/g4_resume2/`, `work/g4_resume3/` and `work/g4_resume4/` (local,
+  ignored); the testcard finding is the Dead end recorded in
+  `docs/PORT_GOALS.md`.
+- See `docs/PORT_GOALS.md` G1/G4 for the Auto scale default and remaining
+  clean-clone/human-playtest gaps.
 - 4x real-time failure and fast brawl state route details are in
   `docs/PERF_BASELINE.md` and `docs/PORT_GOALS.md`.

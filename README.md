@@ -97,9 +97,11 @@ has not been exercised with a physical pad yet.
 ## Settings and performance
 
 - Launcher `SETTINGS`: Fullscreen, Widescreen 16:9, and internal render scale
-  1x–4x. These are saved in `launcher.ini`; the resolution choice is also
-  written to `games/bouncer/keys.ini`, which the runtime uses as the source of
-  truth for `scale`.
+  **Auto** (default: starts at 2x, precompiles 2x/1x, steps down to 1x only
+  if frames miss 60) or fixed 1x–4x. These are saved in `launcher.ini`; the
+  resolution choice is also written to `games/bouncer/keys.ini`, which the
+  runtime uses as the source of truth for `scale`. Fixed 4x is available but
+  still below 60 fps on the reference RTX 4070 SUPER.
 - F1 overlay: interim **PC SETTINGS** grouping for System, Display and Controls
   rows (resolution, picture look, 2D text sharpness, overscan, fullscreen,
   keys, quick save/load, quit). It is host-drawn over the paused game, **not**
@@ -116,10 +118,13 @@ has not been exercised with a physical pad yet.
 - The game's own memory-card file is `ps2-native-recomp/games/bouncer/bouncer.ps2`
   (8 MB, created formatted by `tools/build.sh` if missing). It is scratch/test
   data and ignored by git.
-- The tested flow is Options → `LOAD & SAVE` → `SAVE` → `SLOT 1` → save area
-  `01`, which shows `Saving complete.`; `LOAD` of slot `01` shows
-  `Loading complete.` but resuming gameplay from that loaded save is still
-  unverified.
+- Tested flow: at the post-battle story Save screen (`SAVE` / `CONTINUE`),
+  save to `SLOT 1` / save area `01` -> `Saving complete.`; quit, restart,
+  then Story Mode -> `LOAD GAME` -> `SLOT 1` -> `01` -> `YES` ->
+  `Loading complete.` resumes the bar story scene (scripted, 2026-12-16).
+  A save made from the main-menu Options screen (including the old
+  `testcard.ps2`) shows `Not Applicable` in Story Mode `LOAD GAME`; use a
+  save made at the post-battle Save screen to continue playing.
 - When started from the launcher, `bouncer.ps2` is copied before launch and
   after exit to `saves-backup/` (newest 30 kept); direct `ps2run` runs do not
   back up the card.

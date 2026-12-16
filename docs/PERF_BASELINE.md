@@ -131,6 +131,32 @@ So 1x and 2x hold 60 fps; 3x (~42 fps) and forced 4x (~20 fps) do not. The
 hardware card path is slower at 4x because it falls back/writes back large
 pictures (208M pixels in 299 frames). No existing toolkit knob fixes 4x.
 
+### Auto scale (2026-12-16, same 299-frame brawl state)
+
+`keys.ini` and the launcher now default to **Auto**. Auto starts at 2x,
+precompiles the 2x and 1x pipeline sets before the first frame
+(`PS2_GPU_PRECOMPILE=2,1`, pipelines are cached per scale in `gpu.cpp`), and
+steps down 2x -> 1x only after three consecutive frames slower than 122 % of
+the 59.94 Hz period. The F1 overlay and launcher still expose fixed 1x-4x;
+fixed 4x is not hidden and still fails. (Starting Auto at 4x with live
+`set_scale` was tried and rejected: each new scale compiled shaders for
+~1.3 s, giving 1.6 s + 0.1 s hitches and 55 fps over 299 frames.)
+
+| Variant (brawl, 299 frames, windowed D3D12) | fps | p50 ms | p95 ms | p99 ms | worst ms | late >25 | missed >33 | pictures/s | ratio |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Auto (`PS2_SCALE=auto`), settles at 2x | **60.16** | 16.63 | 16.68 | 16.70 | 16.77 | 0 | 0 | 61.00 | 1.00 |
+| Default keys.ini Auto (no `PS2_SCALE`) | **60.23** | 16.61 | 16.66 | 16.67 | 16.68 | 0 | 0 | 61.00 | 1.00 |
+| Fixed 4x (re-run, still fails) | 19.03 | 53.60 | 57.51 | 61.54 | 62.22 | 297 | 294 | 19.60 | 1.00 |
+
+Commands: `python tools/rtbench.py --scale auto --load-state work/g1_brawl.state
+--state-frame 28600 --frames 28900 --label g1_auto_state300` and the same
+`rtbench.py --scale 4 ... --label g1_4x_state300`; logs/reports are under
+`work/g1_auto_state300*`, `work/g1_auto_default*`, `work/g1_4x_state300*`.
+Auto log lines: `[auto] resolution auto: starting at 2x, stepping down to 1x
+to hold 60 fps`, `[gpu] 10 shaders compiled for 2x`, `10 shaders compiled for
+1x`, `resolution scale 2x: shaders reused from memory`, no `[auto] ... -> 1x`
+step on this GPU.
+
 ## Headless throughput baseline (still valid as a throughput number only)
 
 Earlier corrected headless run from boot: 30,000 frames in 135.09 s (3.70x
@@ -140,12 +166,12 @@ pacing or G1.
 
 ## Next performance work
 
-1. 4x painter is ~3x too slow (20 fps; raster dispatch is the cost).
-   Routes: profile/optimise the compute raster shader (shader cost, overdraw,
-   tile lists), or make Auto render scale the default so it steps 4x→3x→2x→1x
-   to hold 60 (2x holds 60 on this GPU). Do not hide the fixed-4x failing row;
-   G1 stays open until the highest offered scale passes or the owner decides
-   a different max/default policy.
+1. Fixed 4x painter is ~3x too slow (19-20 fps; raster dispatch is the cost).
+   Auto/default now starts at 2x and holds 60 (2x holds 60 on this GPU) with
+   fixed 1x-4x still offered. Do not hide the fixed-4x failing row; G1 stays
+   open until the highest offered scale passes or the owner decides a
+   different max/default policy. Routes for 4x: profile/optimise the compute
+   raster shader (shader cost, overdraw, tile lists).
 2. Capture runtime screenshots at title (3300), menu (3600), brawl (28800,
    30000) with the same route so the measured scenes have visual evidence.
 3. Read the in-game Play Time after a 2-minute brawl and compare with a wall
@@ -153,4 +179,7 @@ pacing or G1.
    the Pause menu and a later/heavier scene.
 4. Check the audio stretcher's stretched windows and test with
    `scripts/audio_gaps.py` on an in-engine WAV dump.
-5. Only after 4x/Auto pass, measure the weakest-GPU target.
+5. Only after 4x/Auto pass, measure the weakest-GPU target. Auto was also
+   checked in a fresh-process default-keys run (no `PS2_SCALE`) at 60.23 fps;
+   a full boot-to-brawl real-time Auto run is still worth capturing with
+   audio/screenshot proof.

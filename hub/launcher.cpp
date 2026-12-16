@@ -29,7 +29,7 @@ static HINSTANCE g_inst;
 static ULONG_PTR g_gdiplusToken;
 static std::wstring g_base, g_ini, g_art;
 static Bitmap *g_artBmp = nullptr;
-static int g_scale = 2;
+static int g_scale = 0;  // 0 auto (step down to hold 60 fps), 1..4 fixed
 static bool g_fullscreen = false, g_wide = false, g_settings = false;
 static int g_hover = -1;
 static int g_focus = 0;
@@ -38,7 +38,7 @@ static std::wstring g_disc, g_status, g_discStatus;
 static bool g_discOk = false;
 static RECT g_playRc, g_setRc, g_quitRc;
 static RECT g_optRc[2];
-static RECT g_resRc[4];
+static RECT g_resRc[5];  // Auto, 1x, 2x, 3x, 4x
 static RECT g_sPlayRc, g_sBackRc;
 
 static std::wstring exeDir() {
@@ -157,27 +157,34 @@ static std::wstring validateDisc(const std::wstring &path) {
 // The toolkit's runtime reads resolution, picture look, 2D sharpness and key
 // bindings from games/bouncer/keys.ini. The launcher writes its resolution
 // choice there too, so the launcher and the F1 overlay have one source of truth.
+// Resolution scale: 0 = auto (starts at 2x, steps down to 1x if frames miss 60 fps), 1..4 fixed.
 static int readKeysScale() {
     std::ifstream f(narrow(keysIniPath()));
     std::string line;
+    int found = -1;
     while (std::getline(f, line)) {
         std::string t;
-        for (char ch : line) if (ch != ' ' && ch != '\t' && ch != '\r') t.push_back(ch);
-        if (t.rfind("scale=", 0) == 0) { try { int v = std::stoi(t.substr(6)); if (v >= 1 && v <= 4) return v; } catch (...) {} }
+        for (char ch : line) if (ch != ' ' && ch != '\t' && ch != '\r') t.push_back((char)std::tolower((unsigned char)ch));
+        if (t.rfind("scale=", 0) == 0) {
+            const std::string v = t.substr(6);
+            if (v == "auto" || v == "0") found = 0;
+            else { try { int n = std::stoi(v); if (n >= 1 && n <= 4) found = n; } catch (...) {} }
+        }
     }
-    return 0;
+    return found;
 }
 static void writeKeysScale(int scale) {
     std::wstring path = keysIniPath();
     std::vector<std::string> lines;
     bool had = false, found = false;
+    const std::string value = scale <= 0 ? "auto" : std::to_string(scale);
     { std::ifstream f(narrow(path)); std::string line; while (std::getline(f, line)) { had = true; if (!line.empty() && line.back() == '\r') line.pop_back(); lines.push_back(line); } }
     for (auto &line : lines) {
         std::string t;
-        for (char ch : line) if (ch != ' ' && ch != '\t') t.push_back(ch);
-        if (t.rfind("scale=", 0) == 0) { line = "scale = " + std::to_string(scale); found = true; }
+        for (char ch : line) if (ch != ' ' && ch != '\t') t.push_back((char)std::tolower((unsigned char)ch));
+        if (t.rfind("scale=", 0) == 0) { line = "scale = " + value; found = true; }
     }
-    if (!found) lines.push_back("scale = " + std::to_string(scale));
+    if (!found) lines.push_back("scale = " + value);
     std::ofstream f(narrow(path), std::ios::trunc);
     if (!had) f << "# written by TheBouncerRecomp launcher\n";
     for (const auto &line : lines) f << line << "\n";
@@ -197,10 +204,13 @@ static void loadIni() {
         if (k == "disc") g_disc = widen(v);
         else if (k == "fullscreen") g_fullscreen = (v == "1" || v == "true");
         else if (k == "widescreen") g_wide = (v == "1" || v == "true");
-        else if (k == "scale") { try { g_scale = std::clamp(std::stoi(v), 1, 4); } catch (...) { g_scale = 2; } }
+        else if (k == "scale") {
+            if (v == "auto") g_scale = 0;
+            else { try { g_scale = std::clamp(std::stoi(v), 0, 4); } catch (...) { g_scale = 0; } }
+        }
     }
     int ks = readKeysScale();
-    if (ks >= 1 && ks <= 4) g_scale = ks;
+    if (ks >= 0 && ks <= 4) g_scale = ks;
     if (g_disc.empty() && exists(defaultDisc())) g_disc = defaultDisc();
     refreshDiscStatus();
 }
@@ -264,7 +274,7 @@ static bool launchGame() {
 static void layout() {
     g_playRc = { 600, 250, 964, 306 }; g_setRc = { 600, 320, 964, 376 }; g_quitRc = { 600, 390, 964, 446 };
     g_optRc[0] = { 600, 204, 964, 254 }; g_optRc[1] = { 600, 264, 964, 314 };
-    g_resRc[0] = { 600, 360, 684, 410 }; g_resRc[1] = { 690, 360, 774, 410 }; g_resRc[2] = { 780, 360, 864, 410 }; g_resRc[3] = { 870, 360, 954, 410 };
+    for (int i = 0; i < 5; ++i) g_resRc[i] = { 600 + i * 73, 360, 600 + i * 73 + 68, 410 };
     g_sPlayRc = { 600, 448, 964, 500 }; g_sBackRc = { 600, 512, 964, 564 };
 }
 static int hit(POINT p, bool settings) {
@@ -272,7 +282,7 @@ static int hit(POINT p, bool settings) {
         if (PtInRect(&g_playRc, p)) return 0; if (PtInRect(&g_setRc, p)) return 1; if (PtInRect(&g_quitRc, p)) return 2;
     } else {
         for (int i = 0; i < 2; ++i) if (PtInRect(&g_optRc[i], p)) return 10 + i;
-        for (int i = 0; i < 4; ++i) if (PtInRect(&g_resRc[i], p)) return 12 + i;
+        for (int i = 0; i < 5; ++i) if (PtInRect(&g_resRc[i], p)) return 12 + i;
         if (PtInRect(&g_sPlayRc, p)) return 1;
         if (PtInRect(&g_sBackRc, p)) return 2;
     }
@@ -361,14 +371,14 @@ static void draw(Graphics &g) {
         row(0, L"Fullscreen", g_fullscreen ? L"ON" : L"OFF", g_fullscreen);
         row(1, L"Widescreen 16:9", g_wide ? L"ON" : L"OFF", g_wide);
         text(g, L"Resolution", 600, 330, 13, Color(255, 196, 36, 48), FontStyleBold);
-        for (int i = 0; i < 4; ++i) {
-            RECT rc = g_resRc[i]; bool on = (g_scale == i + 1);
+        for (int i = 0; i < 5; ++i) {
+            RECT rc = g_resRc[i]; bool on = (g_scale == i);
             bool rf = g_settings && g_focus == 2; SolidBrush b((on || rf) ? Color(255, 40, 54, 78) : Color(255, 22, 30, 44)); Pen p((on || rf) ? Color(255, 120, 240, 180) : Color(255, 66, 82, 108), (on || rf) ? 1.8f : 1.2f);
             roundRect(g, Rect(rc.left, rc.top, rc.right - rc.left, rc.bottom - rc.top), 5, b, p);
-            static const wchar_t *labels[4] = { L"1x native", L"2x sharp", L"3x high", L"4x ultra" };
-            centered(g, labels[i], rc, 14, on ? Color(255, 120, 240, 180) : Color(255, 220, 226, 238), on ? FontStyleBold : FontStyleRegular);
+            static const wchar_t *labels[5] = { L"Auto", L"1x native", L"2x sharp", L"3x high", L"4x ultra" };
+            centered(g, labels[i], rc, i == 0 ? 15 : 13, on ? Color(255, 120, 240, 180) : Color(255, 220, 226, 238), on ? FontStyleBold : FontStyleRegular);
         }
-        text(g, L"Changes are saved to launcher.ini and apply on the next Play.", 600, 424, 12, Color(255, 125, 140, 162));
+        text(g, L"Auto starts at 2x, steps down to 1x if needed for 60 fps. Settings apply on the next Play.", 600, 424, 11, Color(255, 125, 140, 162));
         SolidBrush bs(Color(255, 196, 36, 48)); Pen ps(Color(255, 255, 110, 118), g_focus == 3 ? 2.4f : 1.4f);
         roundRect(g, Rect(g_sPlayRc.left, g_sPlayRc.top, 364, 52), 6, bs, ps); centered(g, L"PLAY", g_sPlayRc, 20, Color(255, 255, 255, 255), FontStyleBold);
         SolidBrush bq(g_focus == 4 ? Color(255, 40, 54, 78) : Color(255, 26, 35, 52)); Pen pback(g_focus == 4 ? Color(255, 120, 240, 180) : Color(255, 70, 86, 112), g_focus == 4 ? 2.2f : 1.4f); roundRect(g, Rect(g_sBackRc.left, g_sBackRc.top, 364, 52), 6, bq, pback);
@@ -381,7 +391,7 @@ static void adjust(int dir) {
     if (!g_settings) return;
     if (g_focus == 0) g_fullscreen = !g_fullscreen;
     else if (g_focus == 1) g_wide = !g_wide;
-    else if (g_focus == 2) g_scale = std::clamp(g_scale + dir, 1, 4);
+    else if (g_focus == 2) g_scale = (g_scale + dir + 5) % 5;
     else return;
     saveIni(); InvalidateRect(g_hwnd, nullptr, FALSE);
 }
@@ -394,7 +404,7 @@ static void activate(int n) {
     }
     if (n == 0) { g_fullscreen = !g_fullscreen; saveIni(); }
     else if (n == 1) { g_wide = !g_wide; saveIni(); }
-    else if (n == 2) { g_scale = (g_scale % 4) + 1; saveIni(); }
+    else if (n == 2) { g_scale = (g_scale + 1) % 5; saveIni(); }
     else if (n == 3) { launchGame(); return; }
     else if (n == 4) { g_settings = false; g_focus = 0; }
     InvalidateRect(g_hwnd, nullptr, FALSE);
@@ -430,10 +440,7 @@ static LRESULT CALLBACK proc(HWND h, UINT m, WPARAM w, LPARAM l) {
         } else {
             if (n == 10) { g_fullscreen = !g_fullscreen; saveIni(); }
             else if (n == 11) { g_wide = !g_wide; saveIni(); }
-            else if (n == 12) { g_scale = 1; saveIni(); }
-            else if (n == 13) { g_scale = 2; saveIni(); }
-            else if (n == 14) { g_scale = 3; saveIni(); }
-            else if (n == 15) { g_scale = 4; saveIni(); }
+            else if (n >= 12 && n <= 16) { g_scale = n - 12; saveIni(); }
             else if (n == 1) { launchGame(); }
             else if (n == 2) { g_settings = false; g_focus = 0; }
             InvalidateRect(h, nullptr, FALSE);

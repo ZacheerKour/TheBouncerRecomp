@@ -17,9 +17,13 @@ jobs:
       - name: Shell syntax
         shell: bash
         run: bash -n tools/build.sh hub/build.sh
-      - name: Patch applies to pinned submodule
+      - name: Patches apply to pinned submodule in order
         shell: bash
-        run: git -C ps2-native-recomp apply --check "$(pwd -W)/patches/0001-pc-settings-overlay.patch"
+        run: |
+          for patch in patches/*.patch; do
+            git -C ps2-native-recomp apply --check "$(pwd -W)/$patch"
+            git -C ps2-native-recomp apply "$(pwd -W)/$patch"
+          done
       - name: Build portable toolchain and launcher
         shell: bash
         run: |

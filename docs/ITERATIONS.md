@@ -132,3 +132,26 @@
   was not reached yet; save-resume remains open under G4.
 - Launcher gained save-card backup before/after runs (newest 30 in
   `saves-backup/`); rebuilt and selftest still passes.
+
+## Iteration 9 - P0 Auto scale default + G4 story save-resume
+
+- Added Auto resolution (`scale = auto`, now the `keys.ini`/launcher default):
+  starts at 2x, precompiles 2x and 1x pipelines, steps down to 1x after three
+  consecutive frames below ~82 % of 59.94 fps. The launcher and F1 overlay
+  expose Auto plus fixed 1x-4x; fixed 4x remains explicit and failing.
+- `gpu.cpp` caches compiled pipelines per scale (scale-specialised shader
+  constants otherwise took ~1.3 s per live switch) and supports
+  `PS2_GPU_PRECOMPILE=2,1`. Auto state test (299 frames, `work/g1_brawl.state`):
+  60.16 fps p50/p99 16.63/16.70 ms, 0 late/0 missed, holds 2x; default-keys
+  Auto 60.23 fps, 0/0. Fixed 4x re-test: 19.03 fps, 297 late/294 missed.
+- G4 save-resume: cleared the first brawl from `work/g1_brawl.state`, used the
+  post-battle story Save screen (`Bar - "Fate"`) on a fresh formatted card,
+  quit, rebooted and loaded through Title > STORY MODE > LOAD GAME > SLOT 1 >
+  01 > YES: `Loading complete.` and the bar story scene resumed (frames
+  9000-14400). Discovered `testcard.ps2` is a main-menu Options save: Title
+  LOAD GAME lists it as `Not Applicable` and Cross is ignored; recorded as a
+  dead end.
+- New `patches/0002-auto-scale-and-pipeline-cache.patch` (applies after 0001);
+  CI now checks all `patches/*.patch` in order. Launcher and runner rebuilt;
+  docs updated. G1 remains Fail on fixed 4x; G4 still needs human playtest,
+  clean-clone and audio evidence.

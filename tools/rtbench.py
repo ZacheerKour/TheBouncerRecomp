@@ -29,7 +29,7 @@ DEFAULT_SEGMENTS = "boot:1:3000,title:3001:3390,menu:3391:4400,cutscene:4401:270
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--scale", type=int, default=1, choices=[1, 2, 3, 4])
+    ap.add_argument("--scale", default="1", choices=["1", "2", "3", "4", "auto"], help="fixed scale 1..4 or auto")
     ap.add_argument("--frames", type=int, default=34500, help="absolute guest frame limit")
     ap.add_argument("--label", default="")
     ap.add_argument("--segments", default=None)
@@ -40,7 +40,8 @@ def main():
     a = ap.parse_args()
     if not RUNNER.exists():
         raise SystemExit(f"runner not built: {RUNNER}")
-    label = a.label or (f"rt_state_{a.scale}x_{a.frames}" if a.load_state else f"rt_{a.scale}x_{a.frames}")
+    scale_tag = "auto" if a.scale == "auto" else f"{a.scale}x"
+    label = a.label or (f"rt_state_{scale_tag}_{a.frames}" if a.load_state else f"rt_{scale_tag}_{a.frames}")
     log_path = ROOT / "work" / f"{label}.log"
     frames_path = ROOT / "work" / f"{label}_frames.csv"
     report_path = ROOT / "work" / f"{label}_report.json"
@@ -73,14 +74,16 @@ def main():
     proc = subprocess.run(args, cwd=TOOLKIT, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                           text=True, errors="replace", timeout=a.timeout)
     wall = time.perf_counter() - t0
-    log_path.write_text(proc.stderr or "", encoding="utf-8")
+    log_text = proc.stderr or ""
+    log_path.write_text(log_text, encoding="utf-8")
     rows = read_frames(frames_path)
     waits, presents = read_log(log_path)
     segments = []
     for spec in segments_spec.split(","):
         name, start, end = spec.rsplit(":", 2)
         segments.append(summarize(rows, waits, presents, int(start), int(end), name))
-    report = {"label": label, "scale": a.scale, "frames_requested": a.frames,
+    auto_steps = [line.strip() for line in log_text.splitlines() if "[auto]" in line]
+    report = {"label": label, "scale": a.scale, "frames_requested": a.frames, "auto_steps": auto_steps,
               "load_state": a.load_state or None, "state_frame": a.state_frame if a.load_state else None,
               "wall_s": round(wall, 3), "exit_code": proc.returncode,
               "frames_csv": str(frames_path), "log": str(log_path),

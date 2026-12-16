@@ -47,7 +47,7 @@ Then summarise with `python tools/realtime_report.py --frames ... --log ...`.
 | Gameplay | Cross through cutscenes from frame 5200 every 600 | First brawl, Sion/Volt/Kou HUD |
 | Pause | START during gameplay (~frame 29000) | PAUSE window: STATUS, TITLE SCREEN, EXTRA SKILLS, EXIT |
 | Save | Options > LOAD & SAVE > SAVE > SLOT 1 > save area 01 | `Saving complete.` |
-| Load | Options > LOAD & SAVE > LOAD > SLOT 1 > 01 > YES | `Loading complete.` (resume-in-gameplay still unverified) |
+| Load | Story Mode > LOAD GAME > SLOT 1 > 01 > YES (`testcard.ps2` shows `Not Applicable`; use a save made at the post-battle Save screen) | `Loading complete.` then the bar story scene resumes (scripted 2026-12-16); Options > LOAD & SAVE also reaches `Loading complete.` |
 | Launcher | Double-click `TheBouncerRecomp.exe` | Art panel, PLAY/SETTINGS/QUIT |
 
 Timings are guest-frame based; the title ignores START during its fade-in.
@@ -80,9 +80,10 @@ it.
   F1 overlay exists. The game's Options screen still has four tiles.
 - `Play.cmd` is the one-file setup/build wrapper; the launcher itself has no
   in-window setup/progress UI and has not been tested on a clean clone yet.
-- Real-time 60 fps pacing has not passed its gate; 1x/4x and heavier scenes
-  are still being measured.
-- Audio output, full-save resume and a clean-clone build have not been
+- Real-time 60 fps pacing: Auto/1x/2x hold 60 on the reference GPU, but fixed
+  4x still fails; heavier scenes are still being measured.
+- Scripted save-resume now passes with a story save (`Bar - "Fate"`), but
+  audio output, a clean-clone build and a human play-through have not been
   verified.
 - Widescreen is exposed as a flag but not verified on HUD/menus/movies.
 - The gamepad launcher path has not been tested with a physical pad.

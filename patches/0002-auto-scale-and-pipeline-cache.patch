@@ -1,0 +1,367 @@
+--- a/host/quickmenu.cpp
++++ b/host/quickmenu.cpp
+@@ -147,6 +147,7 @@
+     case Command::load: return "System   / Quick load";
+     case Command::look: return "Display  / Picture look:  < " + v.look + " >";
+     case Command::scale: {
++        if (v.scale_next <= 0) return std::string("Display  / Resolution:  < Auto (now ") + std::to_string(v.scale_now) + "x) >";
+         const char *label = v.scale_next == 1 ? "1x (480p)" : v.scale_next == 2 ? "2x (720p)" : v.scale_next == 3 ? "3x (1080p)" : "4x (4K)";
+         return std::string("Display  / Resolution:  < ") + label + " >";
+     }
+diff --git a/host/keymap.cpp b/host/keymap.cpp
+index 4e5a7fd..bf9e23d 100644
+--- a/host/keymap.cpp
++++ b/host/keymap.cpp
+@@ -159,7 +159,9 @@ std::string with_line(const std::string &file_text, const std::string &name, con
+ 
+ std::string with_look(const std::string &file_text, int look) { return with_line(file_text, "look", std::string("look = ") + look_word(look)); }
+ 
+-std::string with_scale(const std::string &file_text, int scale) { return with_line(file_text, "scale", "scale = " + std::to_string(scale)); }
++std::string with_scale(const std::string &file_text, int scale) {
++    return with_line(file_text, "scale", std::string("scale = ") + (scale <= 0 ? "auto" : std::to_string(scale)));
++}
+ 
+ const char *sharp_2d_word(int sharp) {
+     static const char *const kWords[] = {"soft", "sharp", "sharpest"};
+@@ -279,8 +281,9 @@ void parse(const std::string &text, Config &config, std::vector<std::string> &pr
+         }
+         if (name == "scale") {
+             const std::string v = squash(value);
+-            if (v == "1" || v == "2" || v == "3" || v == "4") config.scale = v[0] - '0';
+-            else bad("scale is 1, 2, 3 or 4, ignored");
++            if (v == "auto" || v == "0") config.scale = 0;
++            else if (v == "1" || v == "2" || v == "3" || v == "4") config.scale = v[0] - '0';
++            else bad("scale is auto, 1, 2, 3 or 4, ignored");
+             continue;
+         }
+         if (name == "sharp2d") {
+@@ -387,9 +390,10 @@ std::string default_file_text() {
+         "#   soft          a smooth blend, like an old TV\n"
+         "#   soft_edges    soft, and the jagged stairs along edges are smoothed\n"
+         "look = " + std::string(look_word(kDefaultLook)) + "\n"
+-        "\n# The inner resolution: 1, 2, 3 or 4 times the console's (sharper, and more work for the graphics chip). Used when the game\n"
+-        "# starts; the quick menu (F1) writes it here. The environment variable PS2_SCALE, when it is set, wins over this line.\n"
+-        "# scale = 1\n"
++        "\n# The inner resolution: auto, or 1, 2, 3 or 4 times the console's (sharper, and more work for the graphics chip). Auto starts\n"
++        "# at 2x and steps down to 1x if frames miss 60 frames a second (fixed 3x/4x stay explicit). Used when the game starts; the\n"
++        "# quick menu (F1) writes it here. The environment variable PS2_SCALE, when it is set, wins over this line (an integer, or auto).\n"
++        "# scale = auto\n"
+         "\n# Text, icons and menus drawn at the console's own size, when the inner resolution is above 1: soft (plain bilinear, as\n"
+         "# before), sharp (the default: each texel keeps its colour, its edges stay smooth) or sharpest. Used when the game starts;\n"
+         "# the quick menu (F1) writes it here. PS2_SHARP_2D (0, 1, 2), when it is set, wins over this line.\n"
+diff --git a/host/keymap.hpp b/host/keymap.hpp
+index 103299e..bf727fc 100644
+--- a/host/keymap.hpp
++++ b/host/keymap.hpp
+@@ -34,7 +34,7 @@ struct Config {
+     int mouse_invert = 0;      // 0 none, 1 left-right, 2 up-down, 3 both
+     double mouse_deadzone = 0; // 0 to 0.9: how far the stick jumps out as soon as the mouse moves
+     int look = -1;             // the picture look (F2) written in keys.ini, -1 when the file has no 'look' line
+-    int scale = 0;             // the inner resolution (1 to 4 times the console's) used at the next start, 0 when the file has no 'scale' line
++    int scale = 0;             // the inner resolution used at the next start: 0 auto (step down to hold 60 fps), 1 to 4 fixed; default auto
+     int sharp_2d = -1;         // how upscaled 2D art is filtered (0 soft, 1 sharp, 2 sharpest) at the next start, -1 when the file has no line
+     std::string pace;          // the picture pace ('30', '60', 'off', ...; ps2/pace.hpp) used at the next start, "" when the file has no 'pace' line
+ };
+diff --git a/host/window.cpp b/host/window.cpp
+index 730fa4f..2f95339 100644
+--- a/host/window.cpp
++++ b/host/window.cpp
+@@ -34,6 +34,7 @@
+ 
+ #include <algorithm>
+ #include <atomic>
++#include <cctype>
+ #include <chrono>
+ #include <cmath>
+ #include <filesystem>
+@@ -160,8 +161,10 @@ Uint32 g_menu_opened_ticks = 0;
+ bool g_block_input[4] = {};
+ int g_stick_step[4] = {};  // the left stick moving the highlight: -1 up, 1 down, 0 near the middle
+ // The inner resolution (PS2_SCALE): the one of this run, and the one keys.ini holds for the next start (the menu changes that one).
++// g_scale_auto: auto resolution (scale = auto): start at 2x and step down 2x -> 1x if frames miss 60 fps. Fixed 3x/4x stay explicit.
+ int g_scale_now = 1, g_scale_next = 1;
+ bool g_scale_locked = false;  // PS2_SCALE was set before the start: keys.ini does not count
++bool g_scale_auto = false;
+ // The filter of upscaled 2D art (PS2_SHARP_2D: 0 soft, 1 sharp, 2 sharpest), the same way: this run's and keys.ini's for the next start.
+ int g_sharp_now = 1, g_sharp_next = 1;
+ bool g_sharp_locked = false;
+@@ -914,12 +917,13 @@ void menu_paint(bool show_again = true) {
+     int w = 0, h = 0;
+     window_pixels(w, h);
+     if (g_menu.is_open()) {
+-        g_scale_now = g_scale_next = static_cast<int>(ps2::video_scale());
++        g_scale_now = static_cast<int>(ps2::video_scale());
++        g_scale_next = g_scale_auto ? 0 : g_scale_now;
+         quickmenu::Values v;
+         v.look = keymap::look_name(g_look);
+         v.scale_now = g_scale_now;
+         v.scale_next = g_scale_next;
+-        v.scale_locked = false;
++        v.scale_locked = g_scale_locked;
+         v.sharp_now = g_sharp_now;
+         v.sharp_next = g_sharp_next;
+         v.sharp_locked = g_sharp_locked;
+@@ -1100,14 +1104,23 @@ void menu_command(quickmenu::Command c, int step) {
+         ps2::quick_request(ps2::QuickKey::load);
+         return;
+     case Command::look: cycle_look(step); break;
+-    case Command::scale:
+-        g_scale_now = g_scale_next = (static_cast<int>(ps2::video_scale()) - 1 + step + 4) % 4 + 1;
+-        ps2::set_video_scale(static_cast<std::uint32_t>(g_scale_next));
+-        g_keys.scale = g_scale_next;
+-        rewrite_keys_file([](const std::string &t) { return keymap::with_scale(t, g_scale_next); }, "resolution");
+-        set_notice("Resolution " + std::to_string(g_scale_next) + "x" + (g_scale_locked ? " (PS2_SCALE still sets the next start)" : ""));
+-        std::fprintf(stderr, "[menu] resolution switched live to %dx\n", g_scale_next);
++    case Command::scale: {
++        // choices in order: 1x, 2x, 3x, 4x, auto (0)
++        const int current = static_cast<int>(ps2::video_scale());
++        const int index = g_scale_auto ? 4 : std::clamp(current, 1, 4) - 1;
++        const int next = (index + step + 5) % 5;
++        const int choice = next == 4 ? 0 : next + 1;  // 0 means auto
++        g_scale_auto = choice == 0;
++        g_scale_next = choice;
++        g_scale_now = choice == 0 ? 2 : choice;  // auto starts at 2x and steps down to 1x if frames run slow
++        ps2::set_video_scale(static_cast<std::uint32_t>(g_scale_now));
++        g_keys.scale = choice;
++        rewrite_keys_file([choice](const std::string &t) { return keymap::with_scale(t, choice); }, "resolution");
++        set_notice(choice == 0 ? "Resolution auto (starts at 2x, steps down to 1x to hold 60 fps)" : "Resolution " + std::to_string(choice) + "x" + (g_scale_locked ? " (PS2_SCALE still sets the next start)" : ""));
++        if (choice == 0) std::fprintf(stderr, "[menu] resolution switched live to auto (%dx start)\n", g_scale_now);
++        else std::fprintf(stderr, "[menu] resolution switched live to %dx\n", choice);
+         break;
++    }
+     case Command::sharp_2d:
+         if (g_sharp_locked) {
+             set_notice("Text and menus are set by PS2_SHARP_2D; remove it to choose here");
+@@ -1552,7 +1565,9 @@ void show_speed() {
+     static double cpu_start = 0.0, gpu_start = 0.0;
+     const std::uint64_t now = SDL_GetPerformanceCounter();
+     const int cur_scale = static_cast<int>(ps2::video_scale());
+-    if (cur_scale != g_scale_now) {
++    if (g_scale_auto) {
++        g_scale_now = cur_scale;  // auto's choice is logged by auto_scale_frame and is not written to keys.ini
++    } else if (cur_scale != g_scale_now) {
+         g_scale_now = g_scale_next = g_keys.scale = cur_scale;
+         rewrite_keys_file([cur_scale](const std::string &t) { return keymap::with_scale(t, cur_scale); }, "resolution");
+     }
+@@ -1640,7 +1655,40 @@ FrameLog &frame_log() {  // made on first use, so switches.txt can set PS2_FRAME
+     return log;
+ }
+ 
++// Auto resolution (scale = auto): one emulated frame every period is the target; three frames in a row slower than 122 % of it
++// mean this scale is too much for the graphics chip, so step down one scale (4x -> 3x -> 2x -> 1x). A long gap is a load, a scale
++// switch or a menu wait, not slow drawing, so the count starts over. The choice is logged and shown in the F1 overlay.
++void auto_scale_frame() {
++    if (!g_scale_auto) return;
++    static std::uint64_t last = 0;
++    static int slow = 0;
++    const std::uint64_t now = SDL_GetPerformanceCounter();
++    const double freq = static_cast<double>(SDL_GetPerformanceFrequency());
++    if (!last) {
++        last = now;
++        return;
++    }
++    const double ms = static_cast<double>(now - last) * 1000.0 / freq;
++    last = now;
++    const double period = ps2::g_options.pal ? 20.0 : 1000.0 * 1001.0 / 60000.0;  // NTSC fields are 59.94 a second
++    if (ms > 250.0) {
++        slow = 0;
++        return;
++    }
++    if (ms > period * 1.22) ++slow;
++    else slow = 0;
++    if (slow < 3) return;
++    slow = 0;
++    const int cur = static_cast<int>(ps2::video_scale());
++    if (cur <= 1) return;
++    const int next = cur - 1;
++    ps2::set_video_scale(static_cast<std::uint32_t>(next));
++    g_scale_now = next;
++    std::fprintf(stderr, "[auto] %.1f ms/frame for 3 frames (target %.1f ms): resolution %dx -> %dx\n", ms, period, cur, next);
++}
++
+ void on_vblank() {
++    auto_scale_frame();
+     show_speed();
+     poll();
+     present();
+@@ -1899,21 +1947,43 @@ bool open_window(bool fullscreen) {
+         if (!g_look_forced) std::fprintf(stderr, "[video] PS2_LOOK=%s is not crisp, crisp_edges, soft, soft_edges, sharp, sharp_edges or 0 to 5, ignored\n", word.c_str());
+     }
+     load_keys();
+-    // The inner resolution: PS2_SCALE when it is set, else the 'scale' line of keys.ini (the quick menu writes it), else 1. It is read
+-    // when the graphics start (run_window, after this), so setting it here is in time.
+-    g_scale_locked = !ps2::os::env("PS2_SCALE").empty();
+-    if (!g_scale_locked && g_keys.scale >= 1 && g_keys.scale <= 4) {
++    // The inner resolution: PS2_SCALE when it is set, else the 'scale' line of keys.ini (the quick menu writes it), else auto. Auto
++    // starts at 4x and steps down to hold 60 fps (auto_scale_frame). It is read when the graphics start (run_window, after this),
++    // so setting it here is in time.
++    const std::string env_scale = ps2::os::env("PS2_SCALE");
++    g_scale_locked = !env_scale.empty();
++    bool auto_scale = false;
++    if (g_scale_locked) {
++        std::string v = env_scale;
++        for (char &ch : v) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
++        if (v == "auto" || v == "0") auto_scale = true;
++    } else if (g_keys.scale == 0) {
++        auto_scale = true;
++    } else if (g_keys.scale >= 1 && g_keys.scale <= 4) {
+         ps2::os::set_env("PS2_SCALE", std::to_string(g_keys.scale));
+         std::fprintf(stderr, "[video] resolution %dx from %s (scale = %d)\n", g_keys.scale, g_keys_path.c_str(), g_keys.scale);
++    } else {
++        auto_scale = true;
++    }
++    g_scale_auto = auto_scale;
++    if (g_scale_auto) {
++        ps2::os::set_env("PS2_SCALE", "2");  // auto starts at 2x; it steps down to 1x if frames run slow
++        if (ps2::os::env("PS2_GPU_PRECOMPILE").empty()) ps2::os::set_env("PS2_GPU_PRECOMPILE", "2,1");
++        g_scale_now = 2;
++        g_scale_next = 0;
++        ps2::set_video_scale(2);
++        std::fprintf(stderr, "[auto] resolution auto: starting at 2x, stepping down to 1x to hold 60 fps%s\n",
++                     g_scale_locked ? " (PS2_SCALE sets it)" : "");
++    } else {
++        g_scale_now = std::clamp(std::atoi(ps2::os::env("PS2_SCALE").c_str()), 1, 4);
++        g_scale_next = g_scale_now;
++        ps2::set_video_scale(static_cast<std::uint32_t>(g_scale_now));
+     }
+     // The picture pace (ps2/pace.hpp): the 'pace' line of keys.ini, unless PS2_PACE is set. The runtime reads it at boot, after this.
+     if (!g_keys.pace.empty() && ps2::os::env("PS2_PACE").empty()) {
+         ps2::os::set_env("PS2_PACE", g_keys.pace);
+         ps2::os::set_env("PS2_PACE_FROM", g_keys_path);
+     }
+-    g_scale_now = std::clamp(std::atoi(ps2::os::env("PS2_SCALE").c_str()), 1, 4);
+-    g_scale_next = g_scale_now;
+-    ps2::set_video_scale(static_cast<std::uint32_t>(g_scale_now));
+     // the 2D art filter the same way: PS2_SHARP_2D, else the 'sharp_2d' line of keys.ini, else sharp (gpu.cpp reads it at its start)
+     g_sharp_locked = !ps2::os::env("PS2_SHARP_2D").empty();
+     if (!g_sharp_locked && g_keys.sharp_2d >= 0) ps2::os::set_env("PS2_SHARP_2D", std::to_string(g_keys.sharp_2d));
+@@ -2121,6 +2191,7 @@ int run_window(const std::function<int()> &emulate) {
+         return result;
+     }
+     ps2::g_options.on_vblank = [] {
++        auto_scale_frame();
+         const auto t0 = WaitLog::Clock::now();
+         ps2::post_present();
+         const auto t1 = WaitLog::Clock::now();
+diff --git a/runtime/src/gs/gpu/gpu.cpp b/runtime/src/gs/gpu/gpu.cpp
+index cc22a36..0b8c117 100644
+--- a/runtime/src/gs/gpu/gpu.cpp
++++ b/runtime/src/gs/gpu/gpu.cpp
+@@ -131,6 +131,17 @@ WGPUBindGroupLayout g_layout = nullptr;
+ WGPUPipelineLayout g_pipeline_layout = nullptr;
+ WGPUBindGroup g_group = nullptr;
+ WGPUComputePipeline g_pipelines[kPipelines] = {};
++// Pipelines are specialised on SCALE, so a live resolution change compiles them again (over a second with DXC). Keep one compiled
++// set per scale (4 scales: 1x..4x), so auto resolution can step 4x -> 3x -> 2x -> 1x without a compile hitch and a scale revisited
++// is restored from memory. PS2_GPU_PRECOMPILE=1,2,3,4 compiles the listed scales at startup.
++struct PipelineCache {
++    WGPUComputePipeline pipelines[kPipelines] = {};
++    WGPUComputePipeline raster_mip = nullptr, raster_strips = nullptr, raster_strips_mip = nullptr;
++    bool built = false;
++    bool mip_ready = true;
++};
++PipelineCache g_pipeline_cache[4];
++int g_pipeline_owner = 0;  // scale whose pipeline set is in the globals above (0: none yet)
+ // The draw program with mipmap levels (HAS_MIP = true in gs.wgsl) takes as long to translate as all the others together on FXC, so it is built
+ // in the background after the plain programs; a batch that needs it waits for it (pipeline_of), every other batch never does.
+ WGPUComputePipeline g_raster_mip = nullptr;
+@@ -5246,6 +5257,24 @@ bool init(Mode m) {
+     g_pipeline_layout = wgpuDeviceCreatePipelineLayout(g_device, &pld);
+ 
+     if (!compile_pipelines()) return false;
++    // PS2_GPU_PRECOMPILE=4,3,2,1: compile these scales now too, so a live switch (auto resolution) has no compile hitch.
++    if (const std::string pre = os::env("PS2_GPU_PRECOMPILE"); !pre.empty()) {
++        const std::uint32_t original = g_scale;
++        for (std::size_t at = 0; at < pre.size();) {
++            char *end = nullptr;
++            const long value = std::strtol(pre.c_str() + at, &end, 10);
++            if (end == pre.c_str() + at) {
++                ++at;
++                continue;
++            }
++            at = static_cast<std::size_t>(end - pre.c_str());
++            if (value < 1 || value > 4 || static_cast<std::uint32_t>(value) == original) continue;
++            g_scale = static_cast<std::uint32_t>(value);
++            if (!compile_pipelines()) return false;
++        }
++        g_scale = original;
++        if (!compile_pipelines()) return false;
++    }
+     ensure_capacity();
+     if (hw::enabled() && !g_bench.configured && os::env("PS2_GPU_HW_LIVE") != "0") {  // PS2_GPU_HW=1 without the bench draws the running game's plain shapes on the card
+         hw::Context hc{g_device, g_queue, g_vram, g_tables, g_clut, g_scratch, g_cache, g_layout, {}, kUpload, kLoadClut, kRaster, kDecode, kSnapshot, g_scale, nullptr, bytes_of_vram(), kGsShader};
+@@ -5257,6 +5286,41 @@ bool init(Mode m) {
+ }
+ 
+ static bool compile_pipelines() {
++    const int want_scale = static_cast<int>(g_scale);
++    // Stash the pipelines of the scale in the globals into its cache slot and bring the wanted scale's set into the globals.
++    const auto join_mip_thread = [] {
++        if (g_raster_mip_thread) {
++            if (g_raster_mip_thread->joinable()) g_raster_mip_thread->join();
++            delete g_raster_mip_thread;
++            g_raster_mip_thread = nullptr;
++            g_raster_mip_ready.store(true, std::memory_order_release);  // the thread is done: nothing left to wait for
++        }
++    };
++    if (g_pipeline_owner >= 1 && g_pipeline_owner <= 4 && g_pipeline_owner != want_scale) {
++        join_mip_thread();
++        PipelineCache &c = g_pipeline_cache[g_pipeline_owner - 1];
++        for (int i = 0; i < kPipelines; ++i) c.pipelines[i] = g_pipelines[i], g_pipelines[i] = nullptr;
++        c.raster_mip = g_raster_mip;
++        c.raster_strips = g_raster_strips;
++        c.raster_strips_mip = g_raster_strips_mip;
++        c.built = true;
++        c.mip_ready = g_raster_mip_ready.load(std::memory_order_acquire);
++        g_raster_mip = nullptr;
++        g_raster_strips = g_raster_strips_mip = nullptr;
++        g_pipeline_owner = 0;
++    }
++    if (want_scale >= 1 && want_scale <= 4 && g_pipeline_cache[want_scale - 1].built) {
++        join_mip_thread();
++        const PipelineCache &c = g_pipeline_cache[want_scale - 1];
++        for (int i = 0; i < kPipelines; ++i) g_pipelines[i] = c.pipelines[i];
++        g_raster_mip = c.raster_mip;
++        g_raster_strips = c.raster_strips;
++        g_raster_strips_mip = c.raster_strips_mip;
++        g_raster_mip_ready.store(c.mip_ready, std::memory_order_release);
++        g_pipeline_owner = want_scale;
++        std::fprintf(stderr, "[gpu] resolution scale %dx: shaders reused from memory\n", want_scale);
++        return true;
++    }
+     // PS2_GS_SHADER=<file>: use this WGSL text instead of the built-in one (shader experiments without a rebuild)
+     std::string shader_text;
+     if (const std::string path = os::env("PS2_GS_SHADER"); !path.empty()) {
+@@ -5359,20 +5423,10 @@ static bool compile_pipelines() {
+     // The mipmap variant of the draw program: most games never use it, and on FXC it would double the start. Built in a thread beside the
+     // plain programs and the game's own start (the browser build has none and does it after them); a batch with a mipmap table waits for
+     // it (pipeline_of).
+-    if (g_raster_mip_thread) {
+-        if (g_raster_mip_thread->joinable()) g_raster_mip_thread->join();
+-        delete g_raster_mip_thread;
+-        g_raster_mip_thread = nullptr;
+-    }
+-    if (g_raster_mip) wgpuComputePipelineRelease(g_raster_mip);
+-    if (g_raster_strips) wgpuComputePipelineRelease(g_raster_strips);
+-    if (g_raster_strips_mip) wgpuComputePipelineRelease(g_raster_strips_mip);
+-    for (int i = 0; i < kPipelines; ++i) {
+-        if (g_pipelines[i]) wgpuComputePipelineRelease(g_pipelines[i]);
+-        g_pipelines[i] = nullptr;
+-    }
++    join_mip_thread();
+     g_raster_mip = nullptr;
+     g_raster_strips = g_raster_strips_mip = nullptr;
++    for (int i = 0; i < kPipelines; ++i) g_pipelines[i] = nullptr;
+     g_raster_mip_ready.store(true, std::memory_order_release);  // nothing to wait for unless the thread below starts
+     // the module is released by whoever finishes last: this function after the plain programs, the thread after its one
+     auto users = std::make_shared<std::atomic<int>>(has_mip ? 2 : 1);
+@@ -5398,7 +5452,8 @@ static bool compile_pipelines() {
+         if (!g_pipelines[i]) return false;
+     }
+     if (strips && !(g_raster_strips = make_pipeline(kRaster, false, true))) return false;
+-    std::fprintf(stderr, "[gpu] %d shaders compiled in %.0f ms\n", kPipelines, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - compile_start).count());
++    g_pipeline_owner = want_scale;
++    std::fprintf(stderr, "[gpu] %d shaders compiled for %dx in %.0f ms\n", kPipelines, want_scale, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - compile_start).count());
+ #ifdef __EMSCRIPTEN__
+     if (has_mip) build_mip();  // the browser build has no threads
+ #endif
