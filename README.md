@@ -186,7 +186,7 @@ back to `docs/screenshots/title-main-menu.png`.
 - `hub/` — the launcher source (`launcher.cpp`, `build.sh`).
 - `docs/` — reverse-engineering, performance and gate records, playtest pack
   and screenshots.
-- `tools/` — build, benchmark, report and repository-guard scripts.
+- `tools/` — build, test (`devtest.py`), benchmark, report and repository-guard scripts.
 - `.github/` — CI and issue templates.
 
 ## Why ps2-native-recomp
