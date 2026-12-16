@@ -112,6 +112,7 @@ scratch memory card, not a human play-through.
 | Pause menu | START during gameplay at frame 29000 opens the Pause Menu over the dimmed game (`pause-menu.png`): red-bordered window, title `PAUSE`, label `MENU`, tiles `STATUS`, `TITLE SCREEN`, `EXTRA SKILLS`, `EXIT`; description box (`STAGE OF FAR: Defeat all enemies.`); prompt `START button : Exit` |
 | Save | Options > `LOAD & SAVE` > `SAVE` > `SLOT 1` > save area `01` writes the card and shows `Saving complete.` with slot 01 populated, character icons, Play Time and Clear count (`save-complete.png`). Runtime log: `card use so far: 397 page reads, 1030 page writes, 88 block erases`; the card file's mtime changed |
 | Load | Choosing `LOAD` with an empty formatted card reports `No save data for this title exists on the selected memory card(8MB)(for PlayStation 2)!` under `MEMORY CARD slot 1` |
+| Load saved slot | With slot 01 from the save test on the card: `LOAD` > `SLOT 1` > slot `01` > confirmation prompt (Left to `YES`, Cross) shows `Loading complete.` and returns to the Options screen (`load-complete.png`). An empty card instead reports `No save data for this title exists...` |
 | Launcher | `TheBouncerRecomp.exe` (Win32 + GDI+): game-art panel from the title/main-menu capture, `PLAY`, `SETTINGS`, `QUIT`, disc path and memory-card status, settings for Fullscreen / Widescreen 16:9 / 1x-2x-3x resolution saved in `launcher.ini` (`launcher.png`) |
 
 Notes for input timing: the title screen ignores START during its fade-in; the
