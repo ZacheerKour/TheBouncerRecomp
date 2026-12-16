@@ -6,6 +6,8 @@ Scope: repository, pinned `ps2-native-recomp` submodule, build scripts, launcher
 runtime architecture, current evidence from scripted runs, and the gaps against
 the original requirements.
 
+> Correction log: an earlier pass reported windowed mode as fixed-size/non-resizable and fullscreen as absent; source inspection of `host/window.cpp` shows resizable/high-DPI windowed mode and borderless desktop fullscreen already exist and the launcher exposes fullscreen. The remaining window gaps are monitor selection, persistence and verified aspect behavior.
+
 ## Verdict
 
 The project is a working **early native recompilation bring-up**, not yet a
@@ -150,8 +152,12 @@ native platform services before that claim is honest.
   render native 16:9 geometry or native-resolution UI/movies.
 - `--widescreen` and the launcher Widescreen setting exist, but there is no
   evidence that gameplay, HUD, menus and FMVs were tested at 16:9; no
-  ultra-wide handling; no borderless window mode; no display/monitor picker;
-  no refresh-rate or VRR control.
+  ultra-wide handling; no display/monitor picker; no refresh-rate or VRR
+  control. Correction after inspecting `host/window.cpp`: the windowed SDL
+  window is already `SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI`, and
+  `--fullscreen` uses `SDL_WINDOW_FULLSCREEN_DESKTOP` (borderless desktop
+  fullscreen). What is missing is monitor selection, persisted window
+  size/position, and an explicit borderless-windowed option.
 - Launcher window: raw Win32/GDI+, fixed 1040x650 logical size, no
   per-monitor DPI awareness manifest, art panel is a 640x448 game screenshot
   (blurry at high DPI/4K), no high-DPI icon.
@@ -165,10 +171,11 @@ native platform services before that claim is honest.
    and shared with `ps2run`/quick menu; remove launcher-vs-quick-menu conflicts
    (do not set `PS2_SCALE` when the user wants the in-game menu to own it, or
    make the launcher the sole owner and grey out/remove the quick-menu copy).
-2. **Real windowing:** borderless fullscreen, exclusive fullscreen on request,
-   windowed with resizable client area, monitor selection, remembered
-   position, per-monitor DPI awareness v2, Alt+Enter/F11, correct aspect
-   handling (4:3, 16:9, 16:10, ultra-wide pillarbox), loss of focus handling.
+2. **Real windowing:** keep the existing resizable windowed mode and
+   borderless desktop fullscreen, add monitor selection, remembered window
+   size/position, exclusive fullscreen on request, per-monitor DPI awareness v2
+   in the launcher (done), Alt+Enter/F11, correct aspect handling (4:3, 16:9,
+   16:10, ultra-wide pillarbox), loss of focus handling.
 3. **Output scaling:** separate "internal render scale" (1x..4x/auto) from
    "output resolution" (native desktop resolution). Render at desktop res with
    good upscaling/AA (bilinear/sharp/FSR1 or similar), test 720p, 1080p, 1440p,
