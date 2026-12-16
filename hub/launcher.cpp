@@ -52,6 +52,36 @@ static std::wstring widen(const std::string &s) {
     std::wstring r(n, 0); MultiByteToWideChar(CP_UTF8, 0, s.c_str(), (int)s.size(), r.data(), n); return r;
 }
 static std::wstring defaultDisc() { return g_base + L"\\ps2-native-recomp\\games\\bouncer\\disc.iso"; }
+static std::wstring keysIniPath() { return g_base + L"\\ps2-native-recomp\\games\\bouncer\\keys.ini"; }
+
+// The toolkit's runtime reads resolution, picture look, 2D sharpness and key
+// bindings from games/bouncer/keys.ini. The launcher writes its resolution
+// choice there too, so the launcher and the F1 overlay have one source of truth.
+static int readKeysScale() {
+    std::ifstream f(narrow(keysIniPath()));
+    std::string line;
+    while (std::getline(f, line)) {
+        std::string t;
+        for (char ch : line) if (ch != ' ' && ch != '\t' && ch != '\r') t.push_back(ch);
+        if (t.rfind("scale=", 0) == 0) { try { int v = std::stoi(t.substr(6)); if (v >= 1 && v <= 4) return v; } catch (...) {} }
+    }
+    return 0;
+}
+static void writeKeysScale(int scale) {
+    std::wstring path = keysIniPath();
+    std::vector<std::string> lines;
+    bool had = false, found = false;
+    { std::ifstream f(narrow(path)); std::string line; while (std::getline(f, line)) { had = true; if (!line.empty() && line.back() == '\r') line.pop_back(); lines.push_back(line); } }
+    for (auto &line : lines) {
+        std::string t;
+        for (char ch : line) if (ch != ' ' && ch != '\t') t.push_back(ch);
+        if (t.rfind("scale=", 0) == 0) { line = "scale = " + std::to_string(scale); found = true; }
+    }
+    if (!found) lines.push_back("scale = " + std::to_string(scale));
+    std::ofstream f(narrow(path), std::ios::trunc);
+    if (!had) f << "# written by TheBouncerRecomp launcher\n";
+    for (const auto &line : lines) f << line << "\n";
+}
 
 static void loadIni() {
     g_ini = g_base + L"\\launcher.ini";
@@ -65,12 +95,15 @@ static void loadIni() {
         else if (k == "widescreen") g_wide = (v == "1" || v == "true");
         else if (k == "scale") { try { g_scale = std::clamp(std::stoi(v), 1, 4); } catch (...) { g_scale = 2; } }
     }
+    int ks = readKeysScale();
+    if (ks >= 1 && ks <= 4) g_scale = ks;
     if (g_disc.empty() || !exists(g_disc)) g_disc = defaultDisc();
 }
 static void saveIni() {
     std::ofstream f(narrow(g_ini), std::ios::trunc);
     f << "disc=" << narrow(g_disc) << "\nfullscreen=" << (g_fullscreen ? 1 : 0)
       << "\nwidescreen=" << (g_wide ? 1 : 0) << "\nscale=" << g_scale << "\n";
+    writeKeysScale(g_scale);
 }
 
 static void pickDisc() {
@@ -95,7 +128,10 @@ static bool launchGame() {
     std::wstring cmd = L"\"" + exe + L"\" games/bouncer/disc/SLUS_200.69 --disc \"" + discArg +
         L"\" " + (g_fullscreen ? L"--fullscreen" : L"--window") + L" --game-dir games/bouncer --memcard games/bouncer/bouncer.ps2";
     if (g_wide) cmd += L" --widescreen";
-    SetEnvironmentVariableW(L"PS2_SCALE", std::to_wstring(g_scale).c_str());
+    // Resolution is owned by games/bouncer/keys.ini; clear any inherited override
+    // so the launcher and the in-game F1 settings stay in agreement.
+    writeKeysScale(g_scale);
+    SetEnvironmentVariableW(L"PS2_SCALE", nullptr);
     SetEnvironmentVariableW(L"PS2_WINDOW_TITLE", L"The Bouncer");
     STARTUPINFOW si{}; si.cb = sizeof(si); PROCESS_INFORMATION pi{};
     std::wstring wd = g_base + L"\\ps2-native-recomp";
