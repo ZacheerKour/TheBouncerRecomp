@@ -130,6 +130,19 @@ int main() {
     CHECK(g_default_keys == 1);
     m.act(Action::back);
 
+    // the mouse: a row it is over, never a header, and a slider to its ends and between
+    m.open();
+    for (int i = 0; i < 4; ++i) m.act(Action::down);
+    m.act(Action::confirm);
+    CHECK(m.page == Page::controls);
+    m.point(0);
+    CHECK(m.cursor == 1);
+    m.point(2);
+    CHECK(focus().setting == kStickDeadzone);
+    m.slide(-1), CHECK(g_value[kStickDeadzone] == 0);
+    m.slide(0.52f), CHECK(g_value[kStickDeadzone] == 25);
+    m.slide(2), CHECK(g_value[kStickDeadzone] == 50);
+
     // what cannot be taken back asks twice, and forgets the first press when the cursor moves
     m.open();
     for (int i = 0; i < 6; ++i) m.act(Action::down);

@@ -1,4 +1,5 @@
 # Addresses bouncer_menu.cpp hooks (hex, one per line). tools/build.sh copies this to games/bouncer/probes.txt.
+240058
 2405f0
 2407ac
 2409d8

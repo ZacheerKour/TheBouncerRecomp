@@ -50,6 +50,8 @@ struct Menu {
 
     void open() { *this = Menu{}; }
     void act(Action action);
+    void point(int row);     // the mouse is over a row that is on the screen
+    void slide(float part);  // the mouse holds the slider of the row, so far along it
     void tick();
     bool waiting() const { return binding; }  // for the new key or button
     std::string line() const;  // the text below the rows: the notice, or what there is to know about the row

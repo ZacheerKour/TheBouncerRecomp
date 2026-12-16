@@ -11,6 +11,7 @@
 #include <bit>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 
 using namespace ps2;
 
@@ -24,11 +25,12 @@ constexpr std::uint32_t kExit = 4, kOurTile = 5, kOurPage = kOurTile + 1;
 constexpr std::uint32_t kUp = 0x1000, kRight = 0x2000, kDown = 0x4000, kLeft = 0x8000, kCross = 0x40, kCircle = 0x20, kTriangle = 0x10;
 
 // RAM below the game that is zero in every save state looked at; one entry, string and text style, used up by each call
-constexpr std::uint32_t kEntry = 0xE0000, kText = 0xE0100, kStyle = 0xE0200;
+constexpr std::uint32_t kEntry = 0xE0000, kText = 0xE0100, kStyle = 0xE0200, kPrompts = 0xE0300, kNoText = 0xE0400;
 constexpr std::size_t kTextMax = (kStyle - kText) / 2;
 
 struct Box {
     float x, y, w, h;
+    bool has(float px, float py) const { return px >= x && px < x + w && py >= y && py < y + h; }
 };
 
 // Text colours (docs/OPTIONS_MENU_RE.md section 10). Each belongs to a font: the bold ones are garbage or another colour in the thin font.
@@ -88,9 +90,9 @@ struct Painter {
         guest_call(c, 0x204870, {kStyle, self, kText}, {x, y});
         guest_call(c, 0x204850, {kStyle, 2});
     }
-    static void write(const char *s) {
-        std::uint32_t at = kText;
-        for (; *s && at < kText + 2 * (kTextMax - 1); ++s) {
+    static void write(const char *s, std::uint32_t at = kText) {
+        const std::uint32_t end = at + 2 * (kTextMax - 1);
+        for (; *s && at < end; ++s) {
             int row = 0, column = 0;
             if (!pcs::glyph(*s, row, column)) row = column = 0;
             st8(at++, static_cast<std::uint8_t>(0xA0 + row));
@@ -104,6 +106,36 @@ void play(Cpu &c, pcs::Sound sound) {
     if (sound == pcs::Sound::none) return;
     const std::uint32_t volume = guest_call(c, 0x1FD1E8, {1});
     guest_call(c, 0x28D3B0, {1, sound == pcs::Sound::move ? 5u : sound == pcs::Sound::confirm ? 6u : 7u, volume, volume});
+}
+
+// --- the mouse, and the prompts of the Options screen ---
+
+struct Mouse {
+    float x, y;  // in the units of the layout entries: 11 lines of the picture show 12 of them
+    port_settings::Pointer now;
+};
+Mouse read_mouse() {
+    const port_settings::Pointer p = port_settings::pointer();
+    return {p.x * 640.0f, (p.y * 448.0f + 3.0f) * 12.0f / 11.0f, p};
+}
+
+// The game's two prompt bars, for pages that say Exit and Cancel: four entries each, two texts and the symbols of Cross and Triangle. For a
+// device without these symbols the second text says it all.
+void write_prompts(bool back) {
+    static constexpr struct { std::uint32_t entries, text; const char *word; } kBars[] = {{0x3509C8, 0x382E58, "Exit"}, {0x350C28, 0x382E68, "Cancel"}};
+    const auto number = [](std::uint32_t at, float value) { st32(at, std::bit_cast<std::uint32_t>(value)); };
+    const std::string yes = port_settings::prompt(false), no = port_settings::prompt(true);
+    std::uint32_t text = kPrompts;
+    st16(kNoText, 0);
+    for (const auto &bar : kBars) {
+        const std::uint32_t second = bar.entries + 0x3C;
+        st32(bar.entries + 0x20, yes.empty() ? 0x382E40 : kNoText);
+        number(second + 8, yes.empty() ? 532.0f : 32.0f), number(second + 0x10, yes.empty() ? 98.0f : 598.0f);
+        st32(second + 0x20, yes.empty() ? bar.text : text);
+        for (const std::uint32_t symbol : {second + 0x3C, second + 0x78}) number(symbol + 0x10, yes.empty() ? 25.0f : 0.0f), number(symbol + 0x14, yes.empty() ? 25.0f : 0.0f);
+        Painter::write((yes + " : Confirm    " + no + " : " + (back ? "Back" : bar.word)).c_str(), text);
+        text += 0x80;
+    }
 }
 
 // --- the tile on the game's top page ---
@@ -141,9 +173,18 @@ void draw_tile(Cpu &c, std::uint32_t self, Phase phase) {
 // Runs after the game has read the pad and before it moves its cursor (s4 = directions, s2 and s0 = buttons pressed and held).
 // Our tile is below SOUND SETTINGS (1) and left of EXIT (4); the game handles every other step, and the buttons.
 void steer_tile(Cpu &c) {
+    const Mouse mouse = read_mouse();
     const std::uint32_t pressed = c.r[20].w[0], buttons = kCross | kTriangle;
     if (ld32(kReady) == 0 || ld32(kPressedButton) != 0 || ((c.r[16].w[0] | c.r[18].w[0]) & buttons)) return;
     const std::uint32_t at = ld32(kCursor);
+    static constexpr Box kTiles[] = {{32, 80, 288, 96}, {32, 176, 288, 96}, {320, 80, 288, 96}, {320, 176, 288, 96}, {416, 384, 192, 48}, {32, 272, 288, 96}};  // by cursor
+    for (std::uint32_t i = 0; i < std::size(kTiles); ++i) {
+        if (!(mouse.now.moved || mouse.now.click) || !kTiles[i].has(mouse.x, mouse.y)) continue;
+        if (i != at) st32(kCursor, i), play(c, pcs::Sound::move);
+        if (mouse.now.click) port_settings::press_confirm();
+        c.r[20].d[0] = 0;
+        return;
+    }
     std::uint32_t to = at;
     if (at == 1 && (pressed & kDown)) to = kOurTile;
     else if (at == kExit && (pressed & kLeft)) to = kOurTile;
@@ -182,6 +223,43 @@ void read_pad() {
         if (pressed & a.button) return g_menu.act(a.action);
 }
 
+// where a row is; scrolled out of sight it has no size
+Box place(const pcs::PageInfo &page, int i) {
+    if (pcs::is_button(page.rows[i])) return {page.rows[i].kind == pcs::Kind::back ? 416.0f : 32.0f, 384, 192, 48};
+    if (i < g_menu.top || i >= g_menu.top + pcs::Menu::kShown) return {};
+    return {32, 80.0f + 36.0f * static_cast<float>(i - g_menu.top), 576, 32};
+}
+constexpr float kValueX = 240;                          // from the start of the row to its value
+constexpr Box kAbove{608, 80, 32, 32}, kBelow{608, 300, 32, 32};  // the signs for more rows
+
+void use_mouse(bool ready) {
+    static bool dragging = false;
+    const Mouse mouse = read_mouse();
+    if (!ready || g_menu.waiting()) return;
+    using pcs::Action;
+    for (int n = std::min(std::abs(mouse.now.wheel), 3); n > 0; --n) g_menu.act(mouse.now.wheel > 0 ? Action::up : Action::down);
+    const pcs::PageInfo &page = pcs::page_info(g_menu.page);
+    const int count = static_cast<int>(page.rows.size());
+    if (!mouse.now.held) dragging = false;
+    if (!dragging && (mouse.now.moved || mouse.now.click)) {
+        int over = 0;
+        while (over < count && !place(page, over).has(mouse.x, mouse.y)) ++over;
+        if (over < count && page.rows[over].kind != pcs::Kind::header) {
+            g_menu.point(over);
+            const pcs::Row &row = page.rows[over];
+            const bool value = row.kind == pcs::Kind::value, slider = value && pcs::value_info(row.setting).names.empty();
+            const float along = mouse.x - place(page, over).x - kValueX;
+            if (mouse.now.click && slider) dragging = along >= 0;
+            else if (mouse.now.click) g_menu.act(value && along >= 0 && along < 48 ? Action::left : Action::confirm);
+        } else if (mouse.now.click && g_menu.top > 0 && kAbove.has(mouse.x, mouse.y)) {
+            g_menu.point(g_menu.top), g_menu.act(Action::up);
+        } else if (mouse.now.click && kBelow.has(mouse.x, mouse.y)) {
+            if (const int last = g_menu.top + pcs::Menu::kShown - 1; last + 1 < count && !pcs::is_button(page.rows[last + 1])) g_menu.point(last), g_menu.act(Action::down);
+        }
+    }
+    if (dragging) g_menu.slide((mouse.x - place(page, g_menu.cursor).x - kValueX) / (576 - kValueX));
+}
+
 void draw_row(Painter &p, const pcs::Row &row, bool focus, float x, float y) {
     const std::uint32_t colour = !pcs::enabled(row) ? kDark : focus ? kWhite : kNormal;
     if (row.kind == pcs::Kind::header) {
@@ -204,7 +282,7 @@ void draw_row(Painter &p, const pcs::Row &row, bool focus, float x, float y) {
         if (focus) p.frame(all, 3);
         return;
     }
-    const Box label{x, y, 240, 32}, value{x + 240, y, 336, 32}, whole{x, y, 576, 32};
+    const Box label{x, y, kValueX, 32}, value{x + kValueX, y, 576 - kValueX, 32}, whole{x, y, 576, 32};
     if (row.kind != pcs::Kind::value) {
         p.panel(whole);
         if (!focus) p.shade(whole);
@@ -254,13 +332,14 @@ void draw_page(Cpu &c, std::uint32_t self) {
         const bool focus = i == g_menu.cursor;
         if (pcs::is_button(row)) {
             const bool back = row.kind == pcs::Kind::back;
-            const Box b{(back ? 416.0f : 32.0f) - slide, 384, 192, 48};
+            Box b = place(page, i);
+            b.x -= slide;
             p.button(b);
             if (!focus) p.shade(b);
             p.text(row.label, b.x, 397, b.w, back ? (focus ? kGreen : kExitGreen) : (focus ? kWhite : kNormal), kBold, kCentre, 1.0f, 1.0f);
             if (focus) p.frame(b, 4);
-        } else if (i >= g_menu.top && i < g_menu.top + pcs::Menu::kShown) {
-            draw_row(p, row, focus, 32 - slide, 80.0f + 36.0f * static_cast<float>(i - g_menu.top));
+        } else if (const Box b = place(page, i); b.w > 0) {
+            draw_row(p, row, focus, b.x - slide, b.y);
         }
     }
     // there is more above or below
@@ -275,6 +354,7 @@ bool run_page(Cpu &c, std::uint32_t self) {
     if (g_leaving) --g_fade;
     else if (g_fade < kFadeFrames) ++g_fade;
     else read_pad();
+    use_mouse(!g_leaving && g_fade == kFadeFrames && g_menu.page == before);
     g_menu.tick();
     if (g_menu.page != before) g_fade = 1;
     if (g_menu.closed) g_leaving = true;
@@ -286,6 +366,11 @@ bool run_page(Cpu &c, std::uint32_t self) {
 
 void on_probe(Cpu &c, std::uint32_t pc) {
     switch (pc) {
+    case 0x240058: {  // the Options screen's frame begins
+        const std::uint32_t page = ld32(kPage);
+        port_settings::menu_frame(page == 0 || page == kOurPage);
+        return write_prompts(page == kOurPage && g_menu.page != pcs::Page::root);
+    }
     // the top page has drawn its tiles and labels, and goes on with the strips (the object is in s6 or s0)
     case 0x2409D8: return draw_tile(c, c.r[22].w[0], kIdle);
     case 0x2405F0: return draw_tile(c, c.r[16].w[0], kOpening);

@@ -1,6 +1,7 @@
 #include "menu.hpp"
 
 #include <algorithm>
+#include <cmath>
 
 namespace pcs {
 namespace {
@@ -194,6 +195,24 @@ void Menu::change(int step) {
         while (to != now && !allowed(setting, to));
     }
     if (to == now) return;
+    set(setting, to);
+    sound = Sound::move;
+}
+
+void Menu::point(int at) {
+    if (binding || at == cursor || page_info(page).rows[at].kind == Kind::header) return;
+    cursor = at;
+    armed = false;
+    notice_frames = 0;
+    sound = Sound::move;
+}
+
+void Menu::slide(float part) {
+    const Setting setting = row().setting;
+    if (const char *why = unavailable(setting)) return say(why);
+    const Value &v = value_info(setting);
+    const int to = v.low + v.step * static_cast<int>(std::lround(std::clamp(part, 0.0f, 1.0f) * static_cast<float>(v.high - v.low) / static_cast<float>(v.step)));
+    if (to == get(setting)) return;
     set(setting, to);
     sound = Sound::move;
 }

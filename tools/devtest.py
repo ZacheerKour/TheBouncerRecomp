@@ -79,7 +79,7 @@ def run(name, frames, presses, *extra, keys=None, boot=False, sound=None, pad=()
         args += ["--load-state", str(make_state())]
     for p in later(presses, start):
         args += ["--press", p + ":4"]
-    env = {k: v for k, v in os.environ.items() if not k.startswith("PS2_")}
+    env = {k: v for k, v in os.environ.items() if not k.startswith("PS2_") or k == "PS2_PAD_LOG"}
     if keys:
         args.append("--window")
         env.update(SDL_VIDEODRIVER="dummy", SDL_AUDIODRIVER="dummy", PS2_SDL_RENDERER="1", PS2_KEYS=str(keys))
@@ -112,7 +112,7 @@ class Window:
         hidden_desktop.move_thread_there()
         state, card, self.log = make_state(), WORK / "cards" / f"{name}.ps2", WORK / f"{name}.log"
         shutil.copy(CARD, card)
-        env = {k: v for k, v in os.environ.items() if not k.startswith("PS2_")}
+        env = {k: v for k, v in os.environ.items() if not k.startswith("PS2_") or k == "PS2_PAD_LOG"}
         # no sound, and no pad: the player may be using it in another game
         env.update(SDL_AUDIODRIVER="dummy", PS2_KEYS=str(keys), SDL_XINPUT_ENABLED="0", SDL_DIRECTINPUT_ENABLED="0", SDL_JOYSTICK_HIDAPI="0", SDL_JOYSTICK_RAWINPUT="0")
         with open(self.log, "wb") as out:
@@ -158,11 +158,21 @@ class Window:
             hidden_desktop.key(self.hwnd, self.KEYS[name], False, arrow)
             time.sleep(then)
 
-    def click(self, button, then=0.4):
-        """0 left, 1 right, 2 middle, where the pointer is"""
-        hidden_desktop.mouse(self.hwnd, button, True)
-        time.sleep(0.1)
-        hidden_desktop.mouse(self.hwnd, button, False)
+    def place(self, x, y):
+        """A place in the units of the game's menus (640 across, 11 lines of the picture are 12 of them) as one in the window."""
+        w, h = hidden_desktop.client_size(self.hwnd)
+        shown = min(w, h * 4 / 3)
+        at = round((w - shown) / 2 + x * shown / 640), round((h - shown * 3 / 4) / 2 + (y * 11 / 12 - 3) * shown * 3 / 4 / 448)
+        return at
+
+    def click(self, x=0, y=0, button=0, then=0.4):
+        """button: 0 left, 1 right, 2 middle. A move alone does not arrive: the player's pointer is elsewhere, so Windows takes it back at once."""
+        at = self.place(x, y)
+        hidden_desktop.mouse(self.hwnd, None, False, *at)
+        hidden_desktop.mouse(self.hwnd, button, True, *at)
+        if button:
+            time.sleep(0.1)
+        hidden_desktop.mouse(self.hwnd, button, False, *at)
         time.sleep(then)
 
     def picture(self, name):
@@ -215,6 +225,14 @@ def check():
     log = run("rebind", at + 20, [], keys=keys, pad=steps)
     expect("controller buttons can be changed, and swap", saved(keys, ["pad_cross", "pad_circle", "pad_r2", "pad_square", "pad_triangle"]),
            {"pad_cross": "b", "pad_circle": "righttrigger", "pad_r2": "a", "pad_square": "x", "pad_triangle": "y"})
+    keys.unlink()
+
+    # the mouse picks what it is over: the tile, the Audio page and a row of it, each then pressed with the controller
+    steps = []
+    for at, y in ((20, 320), (110, 198), (150, 130)):
+        steps += [f"{at} mouse 150 {round((y * 11 / 12 - 3) * 720 / 448)}", f"{at + 10} button 0 a 6"]
+    run("hover", 180, [], keys=keys, pad=steps)
+    expect("the mouse chooses what it is over", saved(keys, ["mute_in_background", "volume"]), {"mute_in_background": "1", "volume": "100"})
     keys.unlink()
 
     loudness = []  # of the sounds of moving through the menu: the Options screen has no music
@@ -271,7 +289,20 @@ def check():
         without = part("no_fps", 0, 0.13)
         w.press("right", then=2.5)
         expect("Show Frame Rate puts a number over the picture", difference(without, part("fps", 0, 0.13)) > 50, True)
-        w.press("e", "up", "up", "enter", then=0.8)
+        typed = part("prompt_keys", 0.9, 1)
+        w.press("esc", then=0.8)
+        w.click(300, 80 + 36 * 3 + 16, then=0.8)  # Audio
+        clicked = part("prompt_mouse", 0.9, 1)
+        w.click(272 + 336 / 4, 96)  # a quarter along the Volume slider
+        w.click(450, 132)  # Mute in Background: on
+        w.click(290, 132)  # its left arrow: off
+        w.click(450, 132)
+        w.click(500, 300)  # nothing is there
+        expect("clicks move a slider and change a row, in full screen", saved(keys, ["volume", "mute_in_background"]), {"volume": "25", "mute_in_background": "1"})
+        expect("the prompts change with the device in use", difference(typed, clicked) > 50, True)
+        w.click(100, 400)  # DEFAULT
+        w.click(button=1, then=0.8)
+        w.click(300, 96, then=0.8)  # right click went back, so this is Display
         w.press("left")
         off = w.wait("[window] full screen off")
         time.sleep(1)
@@ -282,12 +313,16 @@ def check():
         expect("a key can be changed, works at once, and the program's keys are refused",
                [saved(keys, ["cross"])["cross"], "picture look" in w.text().split("Cross: K")[-1]], ["K", False])
         w.press("down", "k")  # Circle
-        w.click(2)
+        w.click(button=2)
         w.press("down", "k", "e")  # Square = E, so Circle (now only the middle button) keeps it
         expect("a mouse button can be chosen, and a swap gives the other action the old keys", saved(keys, ["circle", "square"]), {"circle": "Middle Mouse", "square": "E"})
         w.press(*["up"] * 4, "k")  # past the header to BACK, then DEFAULT
         expect("DEFAULT gives every key back", saved(keys, ["cross", "circle", "square"]),
                {"cross": "Space, Enter, Keypad Enter", "circle": "E, Middle Mouse", "square": "Left Mouse"})
+        w.click(620, 316)  # the sign for more rows, below R1
+        w.press("enter", "k")
+        expect("a click on the sign for more rows goes to the next one", saved(keys, ["l2"])["l2"], "K")
+        w.click(100, 400)
         w.press("e", "e", then=1)
         expect("the close button ends the game", w.close(), 0)
     values = saved(keys)
