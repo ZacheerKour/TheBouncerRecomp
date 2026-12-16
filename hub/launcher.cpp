@@ -8,6 +8,7 @@
 #include <windows.h>
 #include <commdlg.h>
 #include <gdiplus.h>
+#include <xinput.h>
 #include <algorithm>
 #include <cmath>
 #include <fstream>
@@ -25,6 +26,8 @@ static Bitmap *g_artBmp = nullptr;
 static int g_scale = 2;
 static bool g_fullscreen = false, g_wide = false, g_settings = false;
 static int g_hover = -1;
+static int g_focus = 0;
+static WORD g_padPrev = 0;
 static std::wstring g_disc, g_status;
 static RECT g_playRc, g_setRc, g_quitRc;
 static RECT g_optRc[2];
@@ -179,8 +182,9 @@ static void draw(Graphics &g) {
     if (!g_settings) {
         Color fill = Color(255, 196, 36, 48);
         auto button = [&](RECT rc, const wchar_t *label, bool primary, int id) {
-            SolidBrush b(primary ? fill : Color(255, 26, 35, 52));
-            Pen p(primary ? Color(255, 255, 110, 118) : Color(255, 70, 86, 112), 1.4f);
+            bool foc = (!g_settings && g_focus == id);
+            SolidBrush b(primary ? fill : (foc ? Color(255, 40, 54, 78) : Color(255, 26, 35, 52)));
+            Pen p((primary || foc) ? Color(255, 255, 110, 118) : Color(255, 70, 86, 112), foc ? 2.2f : 1.4f);
             roundRect(g, Rect(rc.left, rc.top, rc.right - rc.left, rc.bottom - rc.top), 6, b, p);
             centered(g, label, rc, primary ? 20 : 16, primary ? Color(255, 255, 255, 255) : Color(255, 226, 232, 242), FontStyleBold);
         };
@@ -194,7 +198,7 @@ static void draw(Graphics &g) {
         text(g, L"SETTINGS", 600, 118, 26, Color(255, 232, 236, 242), FontStyleBold, L"Bahnschrift");
         text(g, L"Display", 600, 170, 13, Color(255, 196, 36, 48), FontStyleBold);
         auto row = [&](int i, const wchar_t *label, const wchar_t *value, bool active) {
-            RECT rc = g_optRc[i]; SolidBrush b(active ? Color(255, 40, 54, 78) : Color(255, 22, 30, 44)); Pen p(Color(255, 66, 82, 108), 1.2f);
+            RECT rc = g_optRc[i]; bool foc = g_settings && g_focus == i; SolidBrush b((active || foc) ? Color(255, 40, 54, 78) : Color(255, 22, 30, 44)); Pen p((foc || active) ? Color(255, 120, 240, 180) : Color(255, 66, 82, 108), foc ? 2.0f : 1.2f);
             roundRect(g, Rect(rc.left, rc.top, rc.right - rc.left, rc.bottom - rc.top), 5, b, p);
             text(g, label, (float)rc.left + 14, (float)rc.top + 13, 15, Color(255, 220, 226, 238));
             StringFormat sf; sf.SetAlignment(StringAlignmentFar); sf.SetLineAlignment(StringAlignmentCenter);
@@ -207,32 +211,69 @@ static void draw(Graphics &g) {
         text(g, L"Resolution", 600, 330, 13, Color(255, 196, 36, 48), FontStyleBold);
         for (int i = 0; i < 3; ++i) {
             RECT rc = g_resRc[i]; bool on = (g_scale == i + 1);
-            SolidBrush b(on ? Color(255, 40, 54, 78) : Color(255, 22, 30, 44)); Pen p(on ? Color(255, 120, 240, 180) : Color(255, 66, 82, 108), 1.2f);
+            bool rf = g_settings && g_focus == 2; SolidBrush b((on || rf) ? Color(255, 40, 54, 78) : Color(255, 22, 30, 44)); Pen p((on || rf) ? Color(255, 120, 240, 180) : Color(255, 66, 82, 108), (on || rf) ? 1.8f : 1.2f);
             roundRect(g, Rect(rc.left, rc.top, rc.right - rc.left, rc.bottom - rc.top), 5, b, p);
             static const wchar_t *labels[3] = { L"1x native", L"2x sharp", L"3x max" };
             centered(g, labels[i], rc, 14, on ? Color(255, 120, 240, 180) : Color(255, 220, 226, 238), on ? FontStyleBold : FontStyleRegular);
         }
         text(g, L"Changes are saved to launcher.ini and apply on the next Play.", 600, 424, 12, Color(255, 125, 140, 162));
-        SolidBrush bs(Color(255, 196, 36, 48)); Pen ps(Color(255, 255, 110, 118), 1.4f);
+        SolidBrush bs(Color(255, 196, 36, 48)); Pen ps(Color(255, 255, 110, 118), g_focus == 3 ? 2.4f : 1.4f);
         roundRect(g, Rect(g_sPlayRc.left, g_sPlayRc.top, 364, 52), 6, bs, ps); centered(g, L"PLAY", g_sPlayRc, 20, Color(255, 255, 255, 255), FontStyleBold);
-        SolidBrush bq(Color(255, 26, 35, 52)); Pen pback(Color(255, 70, 86, 112), 1.4f); roundRect(g, Rect(g_sBackRc.left, g_sBackRc.top, 364, 52), 6, bq, pback);
+        SolidBrush bq(g_focus == 4 ? Color(255, 40, 54, 78) : Color(255, 26, 35, 52)); Pen pback(g_focus == 4 ? Color(255, 120, 240, 180) : Color(255, 70, 86, 112), g_focus == 4 ? 2.2f : 1.4f); roundRect(g, Rect(g_sBackRc.left, g_sBackRc.top, 364, 52), 6, bq, pback);
         centered(g, L"BACK", g_sBackRc, 16, Color(255, 226, 232, 242), FontStyleBold);
         text(g, L"Enter / click PLAY to start  ·  Esc / S back", 600, 590, 12, Color(255, 92, 108, 132));
     }
 }
 
+static void adjust(int dir) {
+    if (!g_settings) return;
+    if (g_focus == 0) g_fullscreen = !g_fullscreen;
+    else if (g_focus == 1) g_wide = !g_wide;
+    else if (g_focus == 2) g_scale = std::clamp(g_scale + dir, 1, 3);
+    else return;
+    saveIni(); InvalidateRect(g_hwnd, nullptr, FALSE);
+}
+static void activate(int n) {
+    if (!g_settings) {
+        if (n == 0) launchGame();
+        else if (n == 1) { g_settings = true; g_focus = 0; InvalidateRect(g_hwnd, nullptr, FALSE); }
+        else if (n == 2) PostQuitMessage(0);
+        return;
+    }
+    if (n == 0) { g_fullscreen = !g_fullscreen; saveIni(); }
+    else if (n == 1) { g_wide = !g_wide; saveIni(); }
+    else if (n == 2) { g_scale = (g_scale % 3) + 1; saveIni(); }
+    else if (n == 3) { launchGame(); return; }
+    else if (n == 4) { g_settings = false; g_focus = 0; }
+    InvalidateRect(g_hwnd, nullptr, FALSE);
+}
+static void pad_poll() {
+    if (GetForegroundWindow() != g_hwnd) return;
+    XINPUT_STATE xs{}; if (XInputGetState(0, &xs) != ERROR_SUCCESS) return;
+    WORD b = xs.Gamepad.wButtons, pressed = b & ~g_padPrev; g_padPrev = b;
+    if (!pressed) return;
+    int top = g_settings ? 4 : 2;
+    if (pressed & XINPUT_GAMEPAD_DPAD_UP) { g_focus = g_focus == 0 ? top : g_focus - 1; InvalidateRect(g_hwnd, nullptr, FALSE); }
+    if (pressed & XINPUT_GAMEPAD_DPAD_DOWN) { g_focus = g_focus == top ? 0 : g_focus + 1; InvalidateRect(g_hwnd, nullptr, FALSE); }
+    if (pressed & XINPUT_GAMEPAD_DPAD_LEFT) adjust(-1);
+    if (pressed & XINPUT_GAMEPAD_DPAD_RIGHT) adjust(1);
+    if (pressed & XINPUT_GAMEPAD_A) activate(g_focus);
+    if (pressed & XINPUT_GAMEPAD_B) { if (g_settings) { g_settings = false; g_focus = 0; InvalidateRect(g_hwnd, nullptr, FALSE); } else PostQuitMessage(0); }
+}
 static LRESULT CALLBACK proc(HWND h, UINT m, WPARAM w, LPARAM l) {
     switch (m) {
     case WM_CREATE: {
         g_hwnd = h; layout();
         g_art = exists(g_base + L"\\launcher-art.png") ? g_base + L"\\launcher-art.png" : g_base + L"\\docs\\screenshots\\title-main-menu.png";
         if (exists(g_art)) g_artBmp = new Bitmap(g_art.c_str());
+        SetTimer(h, 1, 40, nullptr);
         return 0; }
+    case WM_TIMER: pad_poll(); return 0;
     case WM_MOUSEMOVE: { POINT p{ LOWORD(l), HIWORD(l) }; int n = hit(p, g_settings); if (n != g_hover) { g_hover = n; InvalidateRect(h, nullptr, FALSE); } return 0; }
     case WM_LBUTTONUP: {
         POINT p{ LOWORD(l), HIWORD(l) }; int n = hit(p, g_settings);
         if (!g_settings) {
-            if (n == 0) launchGame(); else if (n == 1) { g_settings = true; InvalidateRect(h, nullptr, FALSE); }
+            if (n == 0) launchGame(); else if (n == 1) { g_settings = true; g_focus = 0; InvalidateRect(h, nullptr, FALSE); }
             else if (n == 2) PostQuitMessage(0);
         } else {
             if (n == 10) { g_fullscreen = !g_fullscreen; saveIni(); }
@@ -241,15 +282,20 @@ static LRESULT CALLBACK proc(HWND h, UINT m, WPARAM w, LPARAM l) {
             else if (n == 13) { g_scale = 2; saveIni(); }
             else if (n == 14) { g_scale = 3; saveIni(); }
             else if (n == 1) { launchGame(); }
-            else if (n == 2) { g_settings = false; }
+            else if (n == 2) { g_settings = false; g_focus = 0; }
             InvalidateRect(h, nullptr, FALSE);
         }
         return 0; }
-    case WM_KEYDOWN:
-        if (w == VK_ESCAPE) { if (g_settings) { g_settings = false; InvalidateRect(h, nullptr, FALSE); } else PostQuitMessage(0); }
-        else if (w == VK_RETURN) { if (g_settings) { g_settings = false; InvalidateRect(h, nullptr, FALSE); } else launchGame(); }
-        else if (w == 'S') { g_settings = !g_settings; InvalidateRect(h, nullptr, FALSE); }
-        return 0;
+    case WM_KEYDOWN: {
+        int top = g_settings ? 4 : 2;
+        if (w == VK_ESCAPE) { if (g_settings) { g_settings = false; g_focus = 0; InvalidateRect(h, nullptr, FALSE); } else PostQuitMessage(0); }
+        else if (w == VK_RETURN) activate(g_focus);
+        else if (w == 'S') { g_settings = !g_settings; g_focus = 0; InvalidateRect(h, nullptr, FALSE); }
+        else if (w == VK_UP) { g_focus = g_focus == 0 ? top : g_focus - 1; InvalidateRect(h, nullptr, FALSE); }
+        else if (w == VK_DOWN) { g_focus = g_focus == top ? 0 : g_focus + 1; InvalidateRect(h, nullptr, FALSE); }
+        else if (w == VK_LEFT) adjust(-1);
+        else if (w == VK_RIGHT) adjust(1);
+        return 0; }
     case WM_ERASEBKGND: return 1;
     case WM_PAINT: {
         PAINTSTRUCT ps; HDC dc = BeginPaint(h, &ps);

@@ -149,9 +149,10 @@ shared memory card path.
 - Controller Settings, Sound Settings, Language Selection, Load & Save and the
   Pause Menu have been observed; their deeper sub-pages and rebinding flows
   have not all been exercised.
-- The launcher is mouse/keyboard only at the moment (no gamepad navigation in
-  the launcher window yet). It assumes the game has already been built with
-  `tools/build.sh`; `PLAY` launches the built `ps2run.exe`.
+- The launcher supports mouse, keyboard (arrows, Enter, S, Esc) and XInput
+gamepad navigation (D-pad, A, B); gamepad navigation was compiled in but not
+  exercised with a physical pad in this session. It assumes the game has
+already been built with `tools/build.sh`; `PLAY` launches `ps2run.exe`.
 - No tests yet for the game's own config/save isolation against PC Settings,
   because PC Settings does not exist yet. The memory-card save flow above is
   the game's original save path and was verified only on a scratch card.
