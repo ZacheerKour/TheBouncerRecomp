@@ -62,3 +62,25 @@ Raw results: `work/bench_results.json` (local, not committed).
   hardware draw path (`PS2_GPU_HW=1`) for comparison.
 - Use the baseline as a gate: any future renderer or settings change must not
   regress wall time, picture cadence or frame-time percentiles in this scene.
+
+
+## Second pass: startup subtraction and renderer comparison
+
+`tools/bench.py` gained `--subtract-startup` (runs a 1-frame probe in the same
+configuration and subtracts its wall time) and `--extra-env KEY=VALUE`.
+300-frame window runs at 1x from the same gameplay state:
+
+| Configuration | Total wall | 1-frame probe | Steady wall | 300 frames at 60 Hz | Steady ratio | Pictures / refreshes |
+|---|---:|---:|---:|---:|---:|---:|
+| Direct3D 12 default | 8.30 s | 3.40 s | 4.90 s | 5.00 s | 1.02 | 221 / 300 |
+| Vulkan (`PS2_GPU_BACKEND=vulkan`) | 7.04 s | 3.56 s | 3.49 s | 5.00 s | 1.43 | 221 / 300 |
+| Hardware draw (`PS2_GPU_HW=1`) | 7.50 s | 2.17 s | 5.33 s | 5.00 s | 0.94 | 221 / 300 |
+
+Startup subtraction removes the 45 MB state load plus process/presentation
+startup. On Direct3D 12 the steady wall time is essentially the 60 Hz target
+(4.90 s vs 5.00 s). Vulkan's measured steady wall was shorter than 5 s (not
+vsync-paced the same way in this run); hardware draw was slightly slower than
+the 60 Hz target once startup-pacing noise is considered. All three still
+report **221 new pictures in 300 refreshes** in this scene, so the game-side
+picture cadence remains the open question, not renderer scale. The 1-frame
+probe is a rough constant estimate, not a frame-time distribution.

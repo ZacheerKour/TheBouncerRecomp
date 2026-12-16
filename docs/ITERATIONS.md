@@ -33,3 +33,26 @@
   only in `keys.ini`; fullscreen/widescreen/monitor are launcher CLI flags and
   edge/pacing remain separate. A single structured config file shared by both
   front-ends is still the target.
+
+
+## Iteration 4 ? P0 renderer comparison / startup-excluded timing (this batch)
+
+- Extended `tools/bench.py` with `--extra-env` and `--subtract-startup`.
+- 300-frame window runs from the gameplay state at 1x: Direct3D 12 steady 4.90 s
+  (ratio 1.02 vs 10 s/600 Hz target scaled to 300 frames), Vulkan 3.49 s,
+  hardware draw 5.33 s; all report 221/300 pictures/refreshes.
+- Results appended to `docs/PERF_BASELINE.md`.
+
+## Iteration 5 ? P0 release guard + CI (this batch)
+
+- Added `tools/check_repo.py`: fails if game files, disc images, generated
+  code, saves or local work paths are tracked; validates `.recomp.json` and
+  screenshot references.
+- Added `tools/package.py`: builds `dist/TheBouncerRecomp-<version>-source.zip`
+  from tracked files plus the locally built launcher exe, refusing banned
+  extensions.
+- Added `VERSION` (0.1.0) and `.github/workflows/ci.yml` (hygiene guard,
+  Python syntax, shell syntax, patch-applies check against the pinned
+  submodule).
+- Local checks passed: `repository check ok: 28 tracked entries`; shell syntax
+  ok; source zip built (1,233,210 bytes, 28 files).

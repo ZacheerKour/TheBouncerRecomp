@@ -1,0 +1,22 @@
+name: repo-checks
+on: [push, pull_request]
+jobs:
+  repo-checks:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Repository hygiene guard
+        run: python tools/check_repo.py
+      - name: Python syntax
+        run: python -m py_compile tools/check_repo.py tools/bench.py tools/package.py
+      - name: Shell syntax
+        shell: bash
+        run: bash -n tools/build.sh hub/build.sh
+      - name: Patch applies to pinned submodule
+        shell: bash
+        run: git -C ps2-native-recomp apply --check "$(pwd -W)/patches/0001-pc-settings-overlay.patch"

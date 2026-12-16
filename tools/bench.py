@@ -59,37 +59,48 @@ def parse_pace(stderr: str):
             "gap4plus": int(m.group(7)), "held": int(m.group(8))}
 
 
-def run_bench(state: Path, frames: int, scales, window: bool, state_frame: int):
+def run_bench(state: Path, frames: int, scales, window: bool, state_frame: int, extra_env=None, subtract_startup=False):
     results = []
     base_frame = None
+    extra_env = extra_env or {}
     for scale in scales:
         env = os.environ.copy()
+        env.update(extra_env)
         env["PS2_SCALE"] = str(scale)
         label = f"{scale}x"
         # First run loads the state; parse its frame so the frame limit is state+frames.
         args = [str(RUNNER), "games/bouncer/disc/SLUS_200.69", "--disc", "games/bouncer/disc.iso",
                 "--game-dir", "games/bouncer", "--memcard", "games/bouncer/bench.ps2",
                 "--load-state", state.as_posix(), "--no-record"]
-        args += ["--frames", str(state_frame + frames)]
         if window:
             args += ["--window"]
+        startup = 0.0
+        if subtract_startup:
+            p0 = time.perf_counter()
+            subprocess.run(args + ["--frames", str(state_frame + 1)], cwd=TOOLKIT, env=env,
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
+            startup = time.perf_counter() - p0
+        args += ["--frames", str(state_frame + frames)]
         t0 = time.perf_counter()
         proc = subprocess.run(args, cwd=TOOLKIT, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, errors="replace")
         wall = time.perf_counter() - t0
         err = proc.stderr or ""
         sf = parse_state_frame(err, state_frame)
         pace = parse_pace(err)
+        steady = max(wall - startup, 1e-6)
         result = {
             "scale": scale, "label": label, "mode": "window" if window else "headless",
-            "wall_s": round(wall, 3), "frames_requested": frames,
+            "extra_env": extra_env,
+            "wall_s": round(wall, 3), "startup_s": round(startup, 3), "steady_wall_s": round(steady, 3),
+            "frames_requested": frames,
             "state_frame": sf, "exit_code": proc.returncode,
             "emulated_60hz_wall_s": round(frames / 60.0, 3),
-            "host_ratio_vs_60000": round((frames / 60.0) / wall, 4),
+            "steady_ratio_vs_60000": round((frames / 60.0) / steady, 4),
             "pace": pace,
         }
         results.append(result)
-        print(f"{label:>3} {result['mode']:8} wall={wall:6.2f}s  target60={result['emulated_60hz_wall_s']:5.2f}s  "
-              f"ratio={result['host_ratio_vs_60000']:.2f}  " +
+        print(f"{label:>3} {result['mode']:8} wall={wall:6.2f}s startup={startup:5.2f}s steady={steady:6.2f}s  "
+              f"target60={result['emulated_60hz_wall_s']:5.2f}s ratio={result['steady_ratio_vs_60000']:.2f}  " +
               (f"pictures={pace['pictures']}/{pace['refreshes']} (every {pace['every']})" if pace else "no pace line"))
     return results
 
@@ -102,6 +113,8 @@ def main():
     ap.add_argument("--scales", default="1,2,4")
     ap.add_argument("--make-state", action="store_true")
     ap.add_argument("--headless", action="store_true", help="also run headless timings")
+    ap.add_argument("--extra-env", action="append", default=[], metavar="KEY=VALUE", help="environment override for ps2run")
+    ap.add_argument("--subtract-startup", action="store_true", help="measure a 1-frame run and subtract it")
     ap.add_argument("--out", default=str(ROOT / "work" / "bench_results.json"))
     a = ap.parse_args()
     state = Path(a.state)
@@ -115,10 +128,16 @@ def main():
         else:
             raise SystemExit(f"state not found: {state}; pass --make-state to record it")
     scales = [int(x) for x in a.scales.split(",") if x.strip()]
-    report = {"state": str(state), "state_frame": a.state_frame, "frames": a.frames, "runs": []}
-    report["runs"] += run_bench(state, a.frames, scales, True, a.state_frame)
+    extra_env = {}
+    for kv in a.extra_env:
+        if "=" not in kv:
+            raise SystemExit(f"--extra-env expects KEY=VALUE, got {kv!r}")
+        k, v = kv.split("=", 1); extra_env[k] = v
+    report = {"state": str(state), "state_frame": a.state_frame, "frames": a.frames,
+              "extra_env": extra_env, "subtract_startup": a.subtract_startup, "runs": []}
+    report["runs"] += run_bench(state, a.frames, scales, True, a.state_frame, extra_env, a.subtract_startup)
     if a.headless:
-        report["runs"] += run_bench(state, a.frames, scales, False, a.state_frame)
+        report["runs"] += run_bench(state, a.frames, scales, False, a.state_frame, extra_env, a.subtract_startup)
     out = Path(a.out)
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps(report, indent=2), encoding="utf-8")
