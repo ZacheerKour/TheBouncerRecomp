@@ -79,8 +79,8 @@ it.
 
 - PC Settings has a `PC SETTINGS` tile on the game's Options page (Down from
   the bottom row, Cross/Enter opens it) and the F1 fallback, but the page is
-  still host-drawn rather than the game's own renderer; full categories and
-  mouse/rebinding tests remain open.
+  drawn by the game. Only Display is made: the other categories,
+  the pause menu entry, mouse and rebinding are not made yet.
 - `Play.cmd` is the one-file setup/build wrapper; the launcher itself has no
   in-window setup/progress UI and has not been tested on a clean clone yet.
 - Real-time 60 fps pacing: Auto/1x/2x hold 60 on the reference GPU, but fixed
