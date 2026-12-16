@@ -127,7 +127,7 @@ No code path hides EXTRA SKILLS or TITLE SCREEN (loops are fixed). Which stages 
 **Room for a fifth tile (CONFIRMED with `pause_mock.py`: window 256 -> 320, description panel, its shade and the three texts moved down 64; `build/devtest/pause/mock.png`).** The tiles end at y 240 and the description box starts there. A free row y 240..304 (128..512, any width) opens when the data in `0x349DC8` is changed once at start: `+0x14` of entry 0 = 320, `y` (+0xC) of `0x349E40` and `0x349EB8` = 304,
 of `0x349F6C` = 315, of `0x34AD08` = 343, of `0x34AD44` = 371 (the window then ends at 400, the prompt strip starts at 448). Only kind 1 uses these entries. Cursor 4 would be that tile.
 
-### Proposed hooks, kind 1 (INFERRED from code, not run; `r` = register, `f` = FPU register, probe runs before the instruction)
+### Proposed hooks, kind 1 (replaced by section 12; `r` = register, `f` = FPU register, probe runs before the instruction)
 | Need | Address (instruction) | Live registers / action |
 |---|---|---|
 | Draw the tile, every phase | `0x21BF50` (`lw a0,0xfc(sp)`, after the label loop; `0x21BF4C` is a delay slot, do not use) | obj = `r22` (s6); alpha = `f21`; phase `0x346F78`, counter `0x346F7C`; focus = cursor 4; pressed = cursor 4 and `0x346F88` != 0 and `0x100(sp)` bit set. The zoom set by `0x209FC8` is still on, so no offsets are needed. Same panel/shade/label calls as Options (`0x20C0B8`, shade, `0x20B820` text `+4 = 0x150002` normal, `0x130002` focused, flags 0x11), no icon |
@@ -202,17 +202,25 @@ Seen in headless runs from `g2_opt.state` with scripted pad presses (`work/exp/m
 - **Prompt bars** (seen working): `0x3509C8` (Confirm, Exit) and `0x350C28` (Confirm, Cancel), four entries each: text, right-aligned text,
   symbol `0x0E` (Cross), symbol `0x0D` (Triangle). They can be changed in RAM; the game's Sound page follows too.
 
-## 12. Plan for the Pause menu entry (2026-12-16, read from the code, not run)
+## 12. The Pause menu entry as built (2026-12-16, `kPauses` and `pause_probe` in `bouncer_menu.cpp`)
 
-- **Use page 5, not 4.** The top page returns chosen = cursor + 1 = 5 for cursor 4, and `0x21A390..0x21A3B0` then stores page 5 by itself;
-  on the way back the cursor becomes page - 1 = 4 by itself (`0x21A3F8`). So the hooks at `0x21A390` and `0x21A424` in section 7 are not needed.
-  Page 5 also goes to `0x21A2D4`, where our page runs (object `r23`, result in `r9`); `0x21A318` must write 5 back to `0x390FB8`.
-- **Remaining hooks:** `0x219DA8` (frame begins: `menu_frame`, prompts), `0x21BF50` (tile), `0x21B6A4` (cursor and mouse), `0x21C130` (no game
-  frame for cursor 4), `0x21A2D4` (page), `0x21A318` (keep page 5).
-- **Tile:** layout box (128, 240, 384, 64) after the window data is changed as in "Room for a fifth tile". The game's tiles for the mouse:
-  192x64 at (128,112), (128,176), (320,112), (320,176).
-- **Page:** same rows as in Options. The background, heading, icon, button (type 4) and prompt calls of `draw_page` use Options art that is not
-  loaded, so these need a pause version: `0x220500(obj, 1)`, a window like array `0x34A150`, type 3 panels as buttons, `0x2205C8(obj, 1)`.
-- **Prompts:** `0x349918` has one text ("START button : Exit"); `0x349A08` has two texts and the Triangle symbol. Esc is Triangle in a menu, and
-  Triangle on the top page chooses EXIT, so "Esc : Exit" is right there. START on our page should resume (`r9` = 4).
-- **To check:** whether `0x390FB8` is still 5 at the next pause after leaving our page with START.
+Run in all three pause menus from `work/g1_brawl.state` (kinds 2 and 3 by changing the kind in a copy of the state), by pad, keys and mouse.
+It replaces the hooks proposed in section 7: fewer are needed, because the game opens page cursor + 1 and puts the cursor back by itself.
+
+| Hook | Kind 1 (fight) | Kind 2 (SKIP) | Kind 3 (plain) | Registers and action |
+|---|---|---|---|---|
+| frame begins | `0x219DA8` | `0x21A478` | `0x21AB60` | `menu_frame`, prompts, room for the tile |
+| labels drawn | `0x21BF50` | `0x21D0B4` | `0x21DFDC` | object `s6`; alpha `f21`, in kinds 2 and 3 `f22`: our tile |
+| cursor moves | `0x21B6A4` | `0x21C814` | `0x21D7AC` | `s4` = directions, cleared to take the step; no button is held here |
+| framing | `0x21C130` | `0x21D0D4` | `0x21DFFC` | `v0` = 1 skips the game's frame, which has no tile for our cursor |
+| unknown page | `0x21A2D4` | `0x21A9AC` | `0x21B0AC` | object `s7`; our page runs, `t1` = 0 stay, 1 to the top page, 4 resume |
+| page done | `0x21A318` | `0x21A9F0` | `0x21B0F0` | the game has put page 0 in place of ours: write it back, but not when resuming |
+
+- **Cursor and page:** 4 and 5 in kinds 1 and 3; 5 and 6 in kind 2, whose cursor 4 is SKIP (`t1` = 5 there leaves with result 2).
+- **After START on our page** `0x390FB8` must be 0. The next pause starts on the page in it, with a cursor count from beyond the table.
+- **Tile:** (128, 240, 384, 64), after the window data is made 64 higher (kind 1: the list in section 7; kind 3: `0x349FE8` +0x14 = 224). Kind 2 has
+  an empty place of 192x64 there.
+- **Window of our page:** entry flags `0x103` with +4 = (player + 1) << 16 is a fill with a border in the player's colour. Panels (type 3) and
+  shades go over it. Panels are built from pieces 32 high: 48 cuts the piece off. Buttons are panels, because the art of type 4 is not loaded.
+- **Colours:** labels `0x15`, EXIT `0x05`, shade `0x26` (the Options use `0x17`, `0x07`, `0x46`).
+- **Esc** is Start in play and Triangle in a menu. One press only does the first, since the game waits until no button is held (`0x346F74`).

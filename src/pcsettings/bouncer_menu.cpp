@@ -1,5 +1,5 @@
-// PC SETTINGS inside The Bouncer's own Options screen: a fifth tile on its top page and our page behind it, drawn and sounded by the
-// game's functions. Addresses and structures: docs/OPTIONS_MENU_RE.md. The hooked instructions are listed in probes.txt.
+// PC SETTINGS inside The Bouncer's own Options screen and Pause menu: one more tile on the top page and our page behind it, drawn and
+// sounded by the game's functions. Addresses and structures: docs/OPTIONS_MENU_RE.md. The hooked instructions are listed in probes.txt.
 #include "game_text.hpp"
 #include "menu.hpp"
 
@@ -22,7 +22,23 @@ constexpr std::uint32_t kCursor = 0x390FB0, kSubPage = 0x391318, kPage = 0x39134
                         kPressedButton = 0x346F84, kPadIndex = 0x391134, kPadPressed = 0x390E58, kPadNow = 0x390E68;
 // The game uses cursor 0 to 3 for its tiles and 4 for EXIT, and opens page cursor + 1.
 constexpr std::uint32_t kExit = 4, kOurTile = 5, kOurPage = kOurTile + 1;
-constexpr std::uint32_t kUp = 0x1000, kRight = 0x2000, kDown = 0x4000, kLeft = 0x8000, kCross = 0x40, kCircle = 0x20, kTriangle = 0x10;
+constexpr std::uint32_t kUp = 0x1000, kRight = 0x2000, kDown = 0x4000, kLeft = 0x8000, kCross = 0x40, kCircle = 0x20, kTriangle = 0x10, kStart = 0x800;
+
+// The Pause menu's variables; the cursor and the pad are those above. Its page is 0 on top and cursor + 1 behind a tile.
+constexpr std::uint32_t kPausePage = 0x390FB8, kPausePhase = 0x346F78, kPauseLatched = 0x346F88;
+
+// The game has three Pause menus, each a copy of the same code: in a fight (with the aim of the stage), in a scene that can be skipped,
+// and a plain one.
+struct Pause {
+    std::uint32_t begins, tile, steer, framing, page, done;  // the hooked instructions, see pause_probe
+    int alpha;                                               // the FPU register with it at "tile"
+    std::uint32_t ours;                                      // the cursor of our tile
+    float w;                                                 // and its width, at (128, 240)
+};
+constexpr Pause kPauses[] = {{0x219DA8, 0x21BF50, 0x21B6A4, 0x21C130, 0x21A2D4, 0x21A318, 21, 4, 384},
+                             {0x21A478, 0x21D0B4, 0x21C814, 0x21D0D4, 0x21A9AC, 0x21A9F0, 22, 5, 192},
+                             {0x21AB60, 0x21DFDC, 0x21D7AC, 0x21DFFC, 0x21B0AC, 0x21B0F0, 22, 4, 384}};
+bool g_paused = false;  // the menu on the screen is a Pause menu, not the Options: their art is not loaded then
 
 // RAM below the game that is zero in every save state looked at; one entry, string and text style, used up by each call
 constexpr std::uint32_t kEntry = 0xE0000, kText = 0xE0100, kStyle = 0xE0200, kPrompts = 0xE0300, kNoText = 0xE0400;
@@ -39,6 +55,10 @@ constexpr std::uint32_t kThinFocus = 0x25, kThinNormal = 0x29;                  
 constexpr std::uint32_t kThin = 0, kBold = 2;  // fonts
 constexpr int kScreenIcon = 0;  // a TV screen, in the sheet of the Options icons but used by no page of this version
 constexpr std::uint32_t kCentre = 0x10, kRightAligned = 0x20;
+
+// without the focus; the game's Pause menu has lighter ones than its Options
+std::uint32_t normal_colour() { return g_paused ? 0x15 : kNormal; }
+std::uint32_t green_colour() { return g_paused ? 0x05 : kExitGreen; }
 
 struct Painter {
     Cpu &c;
@@ -58,11 +78,11 @@ struct Painter {
     void panel(Box b, bool pressed = false) { entry(3, 0, b), call(0x20C0B8, pressed); }
     void shade(Box b) {  // what the game puts over everything that has no focus
         entry(2, 0, b);
-        st32(kEntry + 0x24, 1), st32(kEntry + 0x28, 1), st32(kEntry + 0x2C, 0x46);  // one colour: black, part transparent
+        st32(kEntry + 0x24, 1), st32(kEntry + 0x28, 1), st32(kEntry + 0x2C, g_paused ? 0x26 : 0x46);  // one colour: black, part transparent
         call(0x20B820, 1);
     }
-    void button(Box b, bool pressed = false) { entry(4, 0, b), call(0x20C940, pressed); }
-    void frame(Box b, std::uint32_t type) { entry(type, 0, b), guest_call(c, 0x20CD00, {self, kEntry}, {alpha}); }
+    void button(Box b) { g_paused ? panel(b) : (entry(4, 0, b), call(0x20C940)); }
+    void frame(Box b, std::uint32_t type) { entry(g_paused ? 3 : type, 0, b), guest_call(c, 0x20CD00, {self, kEntry}, {alpha}); }
     void icon(std::uint32_t sheet, Box b, int number) {
         entry(0x200, sheet, b);
         st32(kEntry + 0x24, 3);
@@ -138,6 +158,24 @@ void write_prompts(bool back) {
     }
 }
 
+// The same for the Pause menu: one text on its top page; on the others two and the symbol of Triangle.
+void write_pause_prompts(bool top, bool back) {
+    const auto number = [](std::uint32_t at, float value) { st32(at, std::bit_cast<std::uint32_t>(value)); };
+    constexpr std::uint32_t kTop = 0x349918, kFirst = 0x349A08, kSecond = kFirst + 0x3C, kSymbol = kSecond + 0x3C;
+    const std::string yes = port_settings::prompt(false), no = port_settings::prompt(true);
+    const bool symbols = yes.empty();
+    st16(kNoText, 0);
+    if (symbols) Painter::write(" : Back", kPrompts);
+    else Painter::write((yes + " : Confirm    " + no + (top ? " : Exit" : back ? " : Back" : " : Return to PAUSE MENU")).c_str(), kPrompts);
+    for (const std::uint32_t line : {kTop, kSecond}) number(line + 8, symbols ? 320.0f : 32.0f), number(line + 0x10, symbols ? 310.0f : 598.0f);
+    st32(kTop + 0x20, symbols ? 0x381540 : kPrompts);
+    st32(kFirst + 0x20, symbols ? 0x381540 : kNoText);
+    st32(kSecond + 0x20, symbols && !back ? 0x381568 : kPrompts);
+    number(kFirst + 8, symbols && back ? 320.0f : 120.0f);
+    number(kSymbol + 8, back ? 541.0f : 358.0f);
+    number(kSymbol + 0x10, symbols ? 25.0f : 0.0f), number(kSymbol + 0x14, symbols ? 25.0f : 0.0f);
+}
+
 // --- the tile on the game's top page ---
 
 enum Phase { kIdle, kOpening, kClosing };
@@ -196,23 +234,73 @@ void steer_tile(Cpu &c) {
     play(c, pcs::Sound::move);
 }
 
+// Makes room for our tile: the window is one row taller and the aim of the stage (first menu only) one row lower. The menu for scenes has
+// an empty place.
+void make_room() {
+    static constexpr struct { std::uint32_t at; float value; } kMoved[] = {
+        {0x349DC8 + 0x14, 320}, {0x349E40 + 0xC, 304}, {0x349EB8 + 0xC, 304}, {0x349F6C + 0xC, 315}, {0x34AD08 + 0xC, 343}, {0x34AD44 + 0xC, 371}, {0x349FE8 + 0x14, 224}};
+    for (const auto &m : kMoved) st32(m.at, std::bit_cast<std::uint32_t>(m.value));
+}
+
+void draw_pause_tile(Cpu &c, const Pause &menu) {
+    Painter p{c, c.r[22].w[0], std::bit_cast<float>(c.f[menu.alpha])};
+    const Box b{128, 240, menu.w, 64};
+    const bool focus = ld32(kCursor) == menu.ours, idle = ld32(kPausePhase) == 1, pressed = focus && idle && ld32(kPauseLatched) == kCross;
+    p.panel(b, pressed);
+    if (!focus) p.shade(b);
+    p.text("PC SETTINGS", b.x, b.y + 21, b.w, focus ? kWhite : normal_colour(), kBold, kCentre, 1.0f, 1.0f);
+    if (focus && idle && !pressed) p.frame(b, 3);
+}
+
+// Runs when the game would move its cursor (s4 = directions); no button is held then. Our tile is below the two columns, or in the menu
+// for scenes below the left one, with SKIP (4) beside it.
+void steer_pause(Cpu &c, const Pause &menu) {
+    static std::uint32_t above = 1;  // the tile that the cursor came from
+    const Mouse mouse = read_mouse();
+    const std::uint32_t pressed = c.r[20].w[0], at = ld32(kCursor), ours = menu.ours;
+    const bool scene = ours == 5;
+    const Box tiles[] = {{128, 112, 192, 64}, {128, 176, 192, 64}, {320, 112, 192, 64}, {320, 176, 192, 64}, {scene ? 320.0f : 128.0f, 240, menu.w, 64}, {128, 240, menu.w, 64}};
+    std::uint32_t to = at, over = mouse.now.moved || mouse.now.click ? 0 : ours + 1;
+    while (over <= ours && !tiles[over].has(mouse.x, mouse.y)) ++over;
+    if (over <= ours) {
+        to = over;
+        if (mouse.now.click) port_settings::press_confirm();
+    } else if (at == ours) {
+        to = pressed & kUp ? above : scene && (pressed & kRight) ? 4 : at;
+    } else if (((pressed & kDown) && (at == 1 || (at == 3 && !scene))) || (scene && at == 4 && (pressed & kLeft))) {
+        to = ours;
+    } else {
+        return;  // the game's own step
+    }
+    c.r[20].d[0] = 0;
+    if (to == at) return;
+    if (to == ours) above = at == 3 && !scene ? 3 : 1;
+    st32(kCursor, to);
+    play(c, pcs::Sound::move);
+}
+
 // --- our page ---
 
 constexpr int kFadeFrames = 10;
 pcs::Menu g_menu;
 int g_fade = 0;  // 0 gone to kFadeFrames there
 bool g_leaving = false, g_drawn = false;
+bool g_resume = false;  // START was pressed on our page of the Pause menu
 int g_held = 0;  // frames a direction has been down
 
 void open_page() {
     g_menu.open();
     g_fade = 0;
-    g_leaving = false;
+    g_leaving = g_resume = false;
 }
 
 void read_pad() {
     const std::uint32_t port = 2 * std::min(ld32(kPadIndex), 3u), now = ld16(kPadNow + port);
     std::uint32_t pressed = ld16(kPadPressed + port);
+    if (g_paused && (pressed & kStart)) {
+        g_resume = true, g_menu.sound = pcs::Sound::back;
+        return;
+    }
     const std::uint32_t directions = kUp | kDown | kLeft | kRight;
     g_held = now & directions ? g_held + 1 : 0;
     if (g_held > 24 && g_held % 6 == 0) pressed |= now & directions;
@@ -225,7 +313,7 @@ void read_pad() {
 
 // where a row is; scrolled out of sight it has no size
 Box place(const pcs::PageInfo &page, int i) {
-    if (pcs::is_button(page.rows[i])) return {page.rows[i].kind == pcs::Kind::back ? 416.0f : 32.0f, 384, 192, 48};
+    if (pcs::is_button(page.rows[i])) return {page.rows[i].kind == pcs::Kind::back ? 416.0f : 32.0f, g_paused ? 392.0f : 384.0f, 192, g_paused ? 32.0f : 48.0f};
     if (i < g_menu.top || i >= g_menu.top + pcs::Menu::kShown) return {};
     return {32, 80.0f + 36.0f * static_cast<float>(i - g_menu.top), 576, 32};
 }
@@ -261,9 +349,9 @@ void use_mouse(bool ready) {
 }
 
 void draw_row(Painter &p, const pcs::Row &row, bool focus, float x, float y) {
-    const std::uint32_t colour = !pcs::enabled(row) ? kDark : focus ? kWhite : kNormal;
+    const std::uint32_t colour = !pcs::enabled(row) ? kDark : focus ? kWhite : normal_colour();
     if (row.kind == pcs::Kind::header) {
-        p.text(row.label, x, y + 8, 576, kExitGreen, kBold, 0, 0.9f, 1.0f);
+        p.text(row.label, x, y + 8, 576, green_colour(), kBold, 0, 0.9f, 1.0f);
         if (g_menu.page == pcs::Page::keys) {
             p.text("Key or Mouse", x + 176, y + 10, 268, kThinNormal, kThin, kCentre, 0.8f);
             p.text("Controller", x + 444, y + 10, 132, kThinNormal, kThin, kCentre, 0.8f);
@@ -314,17 +402,35 @@ void draw_row(Painter &p, const pcs::Row &row, bool focus, float x, float y) {
     }
 }
 
+void draw_options_window(Painter &p, const char *title, float slide) {
+    guest_call(p.c, 0x241620, {p.self, 0});     // background
+    guest_call(p.c, 0x240AF0, {p.self});        // the strips at the top and bottom
+    guest_call(p.c, 0x240B38, {p.self, 0, 0});  // OPTIONS
+    guest_call(p.c, 0x241288, {p.self, 0, 0});  // Confirm, Exit
+    p.text(title, slide, 36, 561, 0x19, kBold, kRightAligned, 1.0f, 1.0f);
+    p.icon(0x1A, {564 + slide, 21, 54, 40}, kScreenIcon);
+}
+
+// like the window of the game's STATUS page (0x34A150), and wide enough for our rows
+void draw_pause_window(Painter &p, const char *title) {
+    const Box head{8, 24, 624, 32}, body{8, 56, 624, 384};  // (a panel is built from pieces 32 high)
+    guest_call(p.c, 0x220500, {p.self, 1});  // darkens the game
+    Painter::entry(0x103, (guest_call(p.c, 0x20AE60, {}) + 1) << 16, {head.x, head.y, head.w, head.h + body.h});  // with the border in the colour of the player
+    p.call(0x20B820, 1);
+    for (const Box &b : {head, body}) p.panel(b), p.shade(b);
+    p.text("PAUSE", head.x + 8, head.y, 376, 0x0F, kBold, 0, 1.4f, 1.0f);
+    p.text(title, head.x, head.y + 7, head.w - 22, kNormal, kBold, kRightAligned, 0.8f, -6.0f);
+    guest_call(p.c, 0x2205C8, {p.self, 1});     // the strip at the bottom
+    guest_call(p.c, 0x2206B8, {p.self, 1, 1});  // its prompts
+}
+
 void draw_page(Cpu &c, std::uint32_t self) {
     Painter p{c, self};
     const pcs::PageInfo &page = pcs::page_info(g_menu.page);
     p.alpha = static_cast<float>(g_fade) / kFadeFrames;
-    const float slide = 72.0f * (1.0f - p.alpha);
-    guest_call(c, 0x241620, {self, 0});     // background
-    guest_call(c, 0x240AF0, {self});        // the strips at the top and bottom
-    guest_call(c, 0x240B38, {self, 0, 0});  // OPTIONS
-    guest_call(c, 0x241288, {self, 0, 0});  // Confirm, Exit
-    p.text(page.title, slide, 36, 561, 0x19, kBold, kRightAligned, 1.0f, 1.0f);
-    p.icon(0x1A, {564 + slide, 21, 54, 40}, kScreenIcon);
+    const float slide = g_paused ? 0.0f : 72.0f * (1.0f - p.alpha);
+    if (g_paused) draw_pause_window(p, page.title);
+    else draw_options_window(p, page.title, slide);
 
     const int count = static_cast<int>(page.rows.size());
     for (int i = 0; i < count; ++i) {
@@ -336,7 +442,7 @@ void draw_page(Cpu &c, std::uint32_t self) {
             b.x -= slide;
             p.button(b);
             if (!focus) p.shade(b);
-            p.text(row.label, b.x, 397, b.w, back ? (focus ? kGreen : kExitGreen) : (focus ? kWhite : kNormal), kBold, kCentre, 1.0f, 1.0f);
+            p.text(row.label, b.x, b.y + (g_paused ? 5 : 13), b.w, back ? (focus ? kGreen : green_colour()) : (focus ? kWhite : normal_colour()), kBold, kCentre, 1.0f, 1.0f);
             if (focus) p.frame(b, 4);
         } else if (const Box b = place(page, i); b.w > 0) {
             draw_row(p, row, focus, b.x - slide, b.y);
@@ -361,13 +467,42 @@ bool run_page(Cpu &c, std::uint32_t self) {
     play(c, g_menu.sound);
     g_menu.sound = pcs::Sound::none;
     draw_page(c, self);
-    return g_leaving && g_fade <= 0;
+    return g_resume || (g_leaving && g_fade <= 0);
+}
+
+void pause_probe(Cpu &c, std::uint32_t pc, const Pause &menu) {
+    const std::uint32_t our_page = menu.ours + 1, page = ld32(kPausePage);
+    if (pc == menu.begins) {  // once a frame
+        g_paused = true;
+        port_settings::menu_frame(page == 0 || page == our_page);
+        make_room();
+        write_pause_prompts(page == 0, page == our_page && g_menu.page != pcs::Page::root);
+    } else if (pc == menu.tile) {  // the top page has drawn its labels (the object is in s6)
+        draw_pause_tile(c, menu);
+    } else if (pc == menu.steer) {
+        steer_pause(c, menu);
+    } else if (pc == menu.framing) {  // "is a button held (v0)?", else the game frames its tile at the cursor: it has none for ours
+        if (ld32(kCursor) == menu.ours) c.r[2].sd[0] = 1;
+    } else if (pc == menu.page) {  // the page number is none of the game's; t1 = what the page wants: 0 to stay, 1 the top page, 4 to resume
+        if (page != our_page) return;
+        c.r[9].sd[0] = !run_page(c, c.r[23].w[0]) ? 0 : g_resume ? 4 : 1;
+        g_drawn = true;
+    } else if (g_drawn) {  // done: the game has just put page 0 in place of ours, which is right when it resumes
+        if (!g_resume) st32(kPausePage, our_page);
+        g_drawn = false;
+    } else if (page == 0 && c.r[9].w[0] == our_page) {  // done: the top page has chosen ours
+        open_page();
+    }
 }
 
 void on_probe(Cpu &c, std::uint32_t pc) {
+    for (const Pause &menu : kPauses)
+        for (const std::uint32_t at : {menu.begins, menu.tile, menu.steer, menu.framing, menu.page, menu.done})
+            if (pc == at) return pause_probe(c, pc, menu);
     switch (pc) {
     case 0x240058: {  // the Options screen's frame begins
         const std::uint32_t page = ld32(kPage);
+        g_paused = false;
         port_settings::menu_frame(page == 0 || page == kOurPage);
         return write_prompts(page == kOurPage && g_menu.page != pcs::Page::root);
     }

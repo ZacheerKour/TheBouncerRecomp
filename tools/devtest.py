@@ -5,7 +5,8 @@
   python tools/devtest.py check        run the regression checks, exit 1 on a failure
   python tools/devtest.py shot <name> "<frames>" <frame:button> ...
                                        start in the game's Options screen, press buttons, and put the frames in shots/<name>.png
-                                       (frames count from the start of the Options screen; --boot: from power-on instead)
+                                       (frames count from the start of the Options screen; --boot: from power-on instead; --fight: from a
+                                       fight, where start opens the Pause menu; --fight2, --fight3: the game's other two Pause menus)
   python tools/devtest.py window       a visible window for a person: starts in the Options screen, with its own card and keys.ini,
                                        both kept for the next run
 
@@ -22,7 +23,7 @@ import sys
 import time
 from pathlib import Path
 
-from PIL import Image, ImageChops
+from PIL import Image, ImageChops, ImageStat
 
 import hidden_desktop
 
@@ -32,6 +33,7 @@ GAME, SHOTS = KIT / "games/bouncer", WORK / "shots"
 EXE = KIT / "build/native-bouncer/ps2run.exe"
 CARD, STATE = WORK / "card.ps2", WORK / "options.state"
 OPTIONS = 3950  # the frame of STATE: power-on to the Options screen, cursor on CONTROLLER SETTINGS
+FIGHT = 28600  # the frame of work/g1_brawl.state, in the first fight
 TO_OPTIONS = ["3200:start", "3420:start", "3590:down", "3650:down", "3710:down", "3770:cross"]
 DEFAULTS = {"fullscreen": "off", "window_height": "720", "vsync": "2", "overscan": "0", "scale": "auto", "upscaler": "auto", "look": "sharp_edges", "sharp_2d": "sharp",
             "show_fps": "0", "graphics_api": "0", "volume": "100", "mute_in_background": "0", "rumble": "100", "stick_deadzone": "0",
@@ -65,18 +67,30 @@ def game_args(card):
     return [str(EXE), "games/bouncer/disc/SLUS_200.69", "--disc", "games/bouncer/disc.iso", "--game-dir", "games/bouncer", "--memcard", str(card), "--no-record"]
 
 
-def run(name, frames, presses, *extra, keys=None, boot=False, sound=None, pad=()):
-    """One run to the given frame on a fresh card; returns its log. With keys (a file) the window code runs, hidden; sound is a file for what the
+def fight_state(kind=1):
+    """The first fight, with one of the game's three Pause menus: 1 its own, 2 the one with SKIP, 3 the plain one."""
+    state = ROOT / "work/g1_brawl.state"
+    if kind == 1:
+        return state
+    data = bytearray(state.read_bytes())
+    data[0x5C4 + 0x3918FC] = kind  # (the console's memory starts at 0x5C4)
+    copy = WORK / f"fight{kind}.state"
+    copy.write_bytes(data)
+    return copy
+
+
+def run(name, frames, presses, *extra, keys=None, boot=False, fight=0, sound=None, pad=()):
+    """One run to the given frame on a fresh card; returns its log. fight: start in a fight with that Pause menu, not in the Options screen. With keys (a file) the window code runs, hidden; sound is a file for what the
     sound device gets (raw 16-bit samples); pad has steps for a virtual controller, such as "40 button 0 a 4"."""
     card = WORK / "cards" / f"{name}.ps2"
     card.parent.mkdir(parents=True, exist_ok=True)
     if not CARD.exists():
         subprocess.run([sys.executable, str(KIT / "scripts/mcformat.py"), str(CARD)], check=True)
     shutil.copy(CARD, card)
-    start = 0 if boot else OPTIONS
+    start = 0 if boot else FIGHT if fight else OPTIONS
     args = game_args(card) + ["--frames", str(start + frames), *extra]
     if not boot:
-        args += ["--load-state", str(make_state())]
+        args += ["--load-state", str(fight_state(fight) if fight else make_state())]
     for p in later(presses, start):
         args += ["--press", p + ":4"]
     env = {k: v for k, v in os.environ.items() if not k.startswith("PS2_") or k == "PS2_PAD_LOG"}
@@ -105,12 +119,12 @@ def make_state():
 
 
 class Window:
-    """The game in a real window on the hidden desktop, from the Options screen on, driven with keys. Use with "with"."""
+    """The game in a real window on the hidden desktop, from the Options screen or the first fight on, driven with keys. Use with "with"."""
     KEYS = {"left": 0x25, "up": 0x26, "right": 0x27, "down": 0x28, "enter": 0x0D, "e": 0x45, "k": 0x4B, "esc": 0x1B, "f2": 0x71}
 
-    def __init__(self, name, keys):
+    def __init__(self, name, keys, fight=False):
         hidden_desktop.move_thread_there()
-        state, card, self.log = make_state(), WORK / "cards" / f"{name}.ps2", WORK / f"{name}.log"
+        state, card, self.log = fight_state() if fight else make_state(), WORK / "cards" / f"{name}.ps2", WORK / f"{name}.log"
         shutil.copy(CARD, card)
         env = {k: v for k, v in os.environ.items() if not k.startswith("PS2_") or k == "PS2_PAD_LOG"}
         # no sound, and no pad: the player may be using it in another game
@@ -165,8 +179,9 @@ class Window:
         at = round((w - shown) / 2 + x * shown / 640), round((h - shown * 3 / 4) / 2 + (y * 11 / 12 - 3) * shown * 3 / 4 / 448)
         return at
 
-    def click(self, x=0, y=0, button=0, then=0.4):
-        """button: 0 left, 1 right, 2 middle. A move alone does not arrive: the player's pointer is elsewhere, so Windows takes it back at once."""
+    def click(self, x=320, y=20, button=0, then=0.4):
+        """button: 0 left, 1 right, 2 middle. A move alone does not arrive: the player's pointer is elsewhere, so Windows takes it back at once.
+        Stay inside: (0, 0) is above the window, and a click there holds the game up for a second."""
         at = self.place(x, y)
         hidden_desktop.mouse(self.hwnd, None, False, *at)
         hidden_desktop.mouse(self.hwnd, button, True, *at)
@@ -181,6 +196,11 @@ class Window:
         SHOTS.mkdir(parents=True, exist_ok=True)
         image.save(SHOTS / f"window_{name}.png")
         return image
+
+
+def light(image):
+    """How bright a picture is, of 255: the Pause menu darkens the game behind it."""
+    return ImageStat.Stat(image.convert("L")).mean[0]
 
 
 def saved(keys, names=DEFAULTS):
@@ -234,6 +254,22 @@ def check():
     run("hover", 180, [], keys=keys, pad=steps)
     expect("the mouse chooses what it is over", saved(keys, ["mute_in_background", "volume"]), {"mute_in_background": "1", "volume": "100"})
     keys.unlink()
+
+    # each Pause menu: our page, a change, START resumes; paused again, the top page is back; a change there, and back out with Triangle
+    presses, at = [], 20
+    for word in "start left down cross down down down cross left start start left down cross down cross down right triangle triangle triangle".split():
+        presses.append(f"{at}:{word}")
+        at += {"start": 40, "cross": 40, "triangle": 40}.get(word, 14)
+    for kind in (1, 2, 3):
+        folder = SHOTS / f"pause{kind}"
+        shutil.rmtree(folder, ignore_errors=True)
+        folder.mkdir(parents=True)
+        shown = [a for f in (44, at + 20) for a in ("--frame-at", str(FIGHT + f))]
+        run(f"pause{kind}", at + 22, presses, "--frames-dir", str(folder), *shown, keys=keys, fight=kind)
+        dark, resumed = (light(Image.open(folder / f"frame_{FIGHT + f:05d}.ppm")) for f in (44, at + 20))
+        expect(f"PC SETTINGS in Pause menu {kind}: changes on two visits, and the game goes on", [saved(keys, ["volume", "upscaler"]), resumed > 1.5 * dark],
+               [{"volume": "95", "upscaler": "spatial"}, True])
+        keys.unlink()
 
     loudness = []  # of the sounds of moving through the menu: the Options screen has no music
     presses, end = timed(TO_MENU + " down" * 12)
@@ -328,6 +364,34 @@ def check():
     values = saved(keys)
     expect("the window's changes are saved", [values["fullscreen"], values["upscaler"], values["look"]], ["off", "sharp", "crisp"])
 
+    keys.unlink()
+    with Window("pause_window", keys, fight=True) as w:
+        playing = light(w.picture("fight"))
+        w.press("esc", then=1)  # Esc is Start in play and goes back in a menu: one press must not do both
+        paused = light(w.picture("pause"))
+        w.press("down", "enter", then=0.8)
+        w.press("down", "down", "down")
+        w.press("enter", then=0.8)  # Audio
+        w.press("left")
+        w.picture("pause_audio")
+        w.press("esc", "esc", then=0.8)
+        w.click(320, 272, then=0.8)  # the tile
+        w.click(300, 80 + 36 * 2 + 16, then=0.8)  # Performance
+        w.click(450, 96)
+        w.picture("pause_performance")
+        expect("the Pause menu's pages work with keys and with the mouse", saved(keys, ["volume", "show_fps"]), {"volume": "95", "show_fps": "1"})
+        w.click(button=1, then=0.8)
+        w.click(button=1, then=0.8)
+        still = light(w.picture("pause_back"))
+        w.click(416, 208, then=1)  # EXIT
+        clicked = light(w.picture("resumed"))
+        w.press("esc", then=1)
+        again = light(w.picture("pause_again"))
+        w.press("esc", then=1)
+        back = light(w.picture("resumed_again"))
+        print("     brightness " + " ".join(f"{n:.0f}" for n in (playing, paused, still, clicked, again, back)))
+        expect("Esc and EXIT pause and resume the fight", [n * 1.5 < playing for n in (paused, still, clicked, again, back)], [True, True, False, True, False])
+
     expect("the player's card and keys.ini are untouched", [p.read_bytes() for p in mine] == players, True)
 
     line = f"{time.strftime('%Y-%m-%d %H:%M')} check {sum(results)}/{len(results)}"
@@ -338,14 +402,15 @@ def check():
 
 
 def shot(name, frames, *presses):
-    boot = "--boot" in presses
-    presses = [p for p in presses if p != "--boot"]
-    frames = [int(f) + (0 if boot else OPTIONS) for f in frames.split()]
+    fight = next((i for i, flag in enumerate(("--fight", "--fight2", "--fight3"), 1) if flag in presses), 0)
+    start = 0 if "--boot" in presses else FIGHT if fight else OPTIONS
+    presses = [p for p in presses if not p.startswith("--")]
+    frames = [int(f) + start for f in frames.split()]
     folder = SHOTS / name
     shutil.rmtree(folder, ignore_errors=True)
     folder.mkdir(parents=True)
     at = [a for f in frames for a in ("--frame-at", str(f))]
-    run(name, max(frames) + 2 - (0 if boot else OPTIONS), presses, "--frames-dir", str(folder), *at, boot=boot)
+    run(name, max(frames) + 2 - start, presses, "--frames-dir", str(folder), *at, boot=start == 0, fight=fight)
     pictures = [Image.open(folder / f"frame_{f:05d}.ppm") for f in frames]
     w, h = pictures[0].size
     columns = min(3, len(pictures))

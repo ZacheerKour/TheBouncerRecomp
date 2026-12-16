@@ -7,3 +7,22 @@
 240550
 240104
 240108
+# the three Pause menus: kPauses
+219da8
+21bf50
+21b6a4
+21c130
+21a2d4
+21a318
+21a478
+21d0b4
+21c814
+21d0d4
+21a9ac
+21a9f0
+21ab60
+21dfdc
+21d7ac
+21dffc
+21b0ac
+21b0f0
