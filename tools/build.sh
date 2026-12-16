@@ -41,6 +41,9 @@ done
 shopt -u nullglob
 
 bash scripts/setup.sh --native-only
+# the addresses src/pcsettings hooks; the translator reads them from the game folder
+mkdir -p games/bouncer
+cp "$here/src/pcsettings/probes.txt" games/bouncer/probes.txt
 bash scripts/port.sh bouncer "$iso" --native-only
 
 # A formatted 8 MB memory card so the game's SAVE flow works on first run.

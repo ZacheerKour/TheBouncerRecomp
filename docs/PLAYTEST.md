@@ -48,7 +48,7 @@ Then summarise with `python tools/realtime_report.py --frames ... --log ...`.
 | Pause | START during gameplay (~frame 29000) | PAUSE window: STATUS, TITLE SCREEN, EXTRA SKILLS, EXIT |
 | Save | Options > LOAD & SAVE > SAVE > SLOT 1 > save area 01 | `Saving complete.` |
 | Load | Story Mode > LOAD GAME > SLOT 1 > 01 > YES (`testcard.ps2` shows `Not Applicable`; use a save made at the post-battle Save screen) | `Loading complete.` then the bar story scene resumes and Cross advances into the next playable plaza fight (scripted 2026-12-16); Options > LOAD & SAVE also reaches `Loading complete.` |
-| PC Settings | Options screen: Down from bottom row to `PC SETTINGS` tile, Cross/Enter (or F1 anywhere) | PC SETTINGS page: System/Display/Controls rows |
+| PC Settings | Options screen: Down from SOUND SETTINGS to the `PC SETTINGS` tile, Cross, Display | Each row changes the picture at once and is still set after a restart (`keys.ini`); F1 still opens the overlay |
 | Launcher | Double-click `TheBouncerRecomp.exe` | Art panel, PLAY/SETTINGS/QUIT |
 
 Timings are guest-frame based; the title ignores START during its fade-in.

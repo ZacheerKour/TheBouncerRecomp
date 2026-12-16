@@ -1,0 +1,221 @@
+diff --git a/host/keymap.cpp b/host/keymap.cpp
+index 18dc6eb..054b8a4 100644
+--- a/host/keymap.cpp
++++ b/host/keymap.cpp
+@@ -194,6 +194,14 @@ const char *sharp_2d_word(int sharp) {
+ 
+ std::string with_sharp_2d(const std::string &file_text, int sharp) { return with_line(file_text, "sharp2d", std::string("sharp_2d = ") + sharp_2d_word(sharp)); }
+ 
++std::string with_overscan(const std::string &file_text, int overscan) {
++    return with_line(file_text, "overscan", "overscan = " + std::to_string(kOverscanPercent[overscan]));
++}
++
++std::string with_fullscreen(const std::string &file_text, bool on) {
++    return with_line(file_text, "fullscreen", std::string("fullscreen = ") + (on ? "on" : "off"));
++}
++
+ bool is_reserved(int input) {
+     return input == SDL_SCANCODE_F1 || input == SDL_SCANCODE_F2 || input == SDL_SCANCODE_F5 || input == SDL_SCANCODE_F8 || input == SDL_SCANCODE_F9 || input == SDL_SCANCODE_F11;
+ }
+@@ -316,6 +324,22 @@ void parse(const std::string &text, Config &config, std::vector<std::string> &pr
+             else bad("scale is auto, 1, 2, 3 or 4, ignored");
+             continue;
+         }
++        if (name == "overscan") {
++            const std::string v = squash(value);
++            int found = -1;
++            for (int i = 0; i < kOverscanCount; ++i)
++                if (v == std::to_string(kOverscanPercent[i])) found = i;
++            if (found < 0) bad("overscan is 0, 3, 5, 7 or 10 (percent), ignored");
++            else config.overscan = found;
++            continue;
++        }
++        if (name == "fullscreen") {
++            const std::string v = squash(value);
++            if (v == "on" || v == "1") config.fullscreen = true;
++            else if (v == "off" || v == "0") config.fullscreen = false;
++            else bad("fullscreen is on or off, ignored");
++            continue;
++        }
+         if (name == "sharp2d") {
+             const std::string v = squash(value);
+             int found = -1;
+@@ -425,6 +449,10 @@ std::string default_file_text() {
+         "# style pass (also accepted as fsr1); sharp is the cubic Catmull-Rom + adaptive sharpening pass. PS2_UPSCALER wins over this\n"
+         "# line for a run.\n"
+         "upscaler = " + std::string(upscaler_word(kDefaultUpscaler)) + "\n"
++        "\n# Start in full screen: on or off (F11 and the game's PC SETTINGS write it here).\n"
++        "fullscreen = off\n"
++        "\n# Percent of the picture cut off at each border, as an old TV did: 0, 3, 5, 7 or 10.\n"
++        "overscan = 0\n"
+         "\n# The inner resolution: auto, or 1, 2, 3 or 4 times the console's (sharper, and more work for the graphics chip). Auto starts\n"
+         "# at 2x and steps down to 1x only when 20 of the last 30 frames miss 60 frames a second (fixed 3x/4x stay explicit). Used\n"
+         "# when the game starts; the quick menu (F1) writes it here. PS2_SCALE, when it is set, wins over this line (integer, or auto).\n"
+diff --git a/host/keymap.hpp b/host/keymap.hpp
+index 68531d6..0bc8369 100644
+--- a/host/keymap.hpp
++++ b/host/keymap.hpp
+@@ -37,6 +37,8 @@ struct Config {
+     int upscaler = 1;          // output upscaling pass: 0 off (use look), 1 auto, 2 spatial (Lanczos + RCAS), 3 sharp (cubic); default auto
+     int scale = 0;             // the inner resolution used at the next start: 0 auto (step down to hold 60 fps), 1 to 4 fixed; default auto
+     int sharp_2d = -1;         // how upscaled 2D art is filtered (0 soft, 1 sharp, 2 sharpest) at the next start, -1 when the file has no line
++    int overscan = 0;          // how much of the picture's border is cut off: 0 none, 1 to 4 = 3, 5, 7, 10 percent
++    bool fullscreen = false;   // start in full screen (also without --fullscreen)
+     std::string pace;          // the picture pace ('30', '60', 'off', ...; ps2/pace.hpp) used at the next start, "" when the file has no 'pace' line
+ };
+ 
+@@ -61,6 +63,10 @@ std::string with_scale(const std::string &file_text, int scale);
+ // the same for the 'sharp_2d' line (the quick menu's 2D art filter, used when the game starts the next time)
+ std::string with_sharp_2d(const std::string &file_text, int sharp);
+ const char *sharp_2d_word(int sharp);  // "soft", "sharp", "sharpest"
++constexpr int kOverscanPercent[] = {0, 3, 5, 7, 10};
++constexpr int kOverscanCount = 5;
++std::string with_overscan(const std::string &file_text, int overscan);
++std::string with_fullscreen(const std::string &file_text, bool on);
+ 
+ const char *action_name(int action);  // the word used in keys.ini
+ 
+diff --git a/host/port_settings.hpp b/host/port_settings.hpp
+new file mode 100644
+index 0000000..fc75ede
+--- /dev/null
++++ b/host/port_settings.hpp
+@@ -0,0 +1,19 @@
++#pragma once
++
++// The window's settings for a port's own menu (the sources in PS2_PORT_SOURCES). Any thread may call these: the window's thread applies
++// a new value at its next look at the input and writes it to keys.ini. Without a window a value is only remembered for the run.
++namespace port_settings {
++
++enum Setting {
++    kFullscreen,  // 0 off, 1 on
++    kResolution,  // 0 auto, 1 to 4 times the console's
++    kUpscaler,    // keymap::upscaler_name
++    kLook,        // keymap::look_name
++    kOverscan,    // keymap::kOverscanPercent
++    kCount
++};
++
++int get(Setting s);
++void set(Setting s, int value);
++
++}  // namespace port_settings
+diff --git a/host/window.cpp b/host/window.cpp
+index 93c4204..498b509 100644
+--- a/host/window.cpp
++++ b/host/window.cpp
+@@ -47,6 +47,7 @@
+ #include <vector>
+ 
+ #include "keymap.hpp"
++#include "port_settings.hpp"
+ #include "quickmenu.hpp"
+ #include "ps2/crash.hpp"
+ #include "ps2/hitch.hpp"
+@@ -130,8 +131,7 @@ bool g_look_forced = false;
+ // Output upscaling pass (bits 3..4 of video_options): 0 off, 1 auto, 2 spatial (Lanczos + RCAS), 3 sharp (cubic).
+ int g_upscaler = keymap::kDefaultUpscaler;
+ bool g_upscaler_forced = false;
+-constexpr int kOverscanCount = 5;  // 0=off, 1=3%, 2=5%, 3=7%, 4=10%
+-int g_overscan = 0;
++int g_overscan = 0;  // keymap::kOverscanPercent
+ 
+ void apply_video_options() {
+     ps2::set_video_options(static_cast<std::uint32_t>(g_look) | (static_cast<std::uint32_t>(std::clamp(g_upscaler, 0, keymap::kUpscalerCount - 1)) << 3) |
+@@ -543,6 +543,7 @@ void load_keys() {
+     g_keys.look = g_look;
+     if (!g_upscaler_forced) g_upscaler = std::clamp(config.upscaler, 0, keymap::kUpscalerCount - 1);
+     g_keys.upscaler = g_upscaler;
++    g_overscan = config.overscan;
+     apply_video_options();
+     remember_keys_time();
+     std::fprintf(stderr, "[keys] %s: %s%zu problem%s; mouse stick %s\n", g_keys_path.c_str(), have ? "read, " : "defaults, ", problems.size(),
+@@ -901,7 +902,13 @@ void cycle_look(int step = 1) {
+ 
+ void toggle_fullscreen() {
+     const bool full = SDL_GetWindowFlags(g_window) & SDL_WINDOW_FULLSCREEN;
+-    SDL_SetWindowFullscreen(g_window, full ? 0 : SDL_WINDOW_FULLSCREEN_DESKTOP);
++    if (SDL_SetWindowFullscreen(g_window, full ? 0 : SDL_WINDOW_FULLSCREEN_DESKTOP) != 0) {
++        std::fprintf(stderr, "[window] full screen: %s\n", SDL_GetError());
++        return;
++    }
++    g_keys.fullscreen = !full;
++    rewrite_keys_file([full](const std::string &t) { return keymap::with_fullscreen(t, !full); }, "full screen choice");
++    std::fprintf(stderr, "[window] full screen %s\n", full ? "off" : "on");
+ }
+ 
+ void window_pixels(int &w, int &h) {
+@@ -1151,8 +1158,10 @@ void menu_command(quickmenu::Command c, int step) {
+         break;
+     case Command::overscan: {
+         static const char *const kCrop[] = {"off", "3%", "5%", "7%", "10%"};
+-        g_overscan = (g_overscan + step + kOverscanCount) % kOverscanCount;
++        g_overscan = (g_overscan + step + keymap::kOverscanCount) % keymap::kOverscanCount;
++        g_keys.overscan = g_overscan;
+         apply_video_options();
++        rewrite_keys_file([](const std::string &t) { return keymap::with_overscan(t, g_overscan); }, "overscan crop");
+         set_notice(std::string("Overscan crop: ") + kCrop[g_overscan]);
+         std::fprintf(stderr, "[menu] overscan crop: %s\n", kCrop[g_overscan]);
+         break;
+@@ -1182,6 +1191,31 @@ void menu_command(quickmenu::Command c, int step) {
+     menu_paint();
+ }
+ 
++// The settings a port's own menu shows (port_settings.hpp). The value in force is published here; a wanted one waits for this thread,
++// which changes it the way the quick menu does (so both menus and keys.ini agree).
++std::atomic<int> g_port_value[port_settings::kCount] = {0, 0, keymap::kDefaultUpscaler, keymap::kDefaultLook, 0};
++std::atomic<int> g_port_wanted[port_settings::kCount] = {-1, -1, -1, -1, -1};
++
++void sync_port_settings() {
++    using quickmenu::Command;
++    static constexpr Command kCommand[port_settings::kCount] = {Command::fullscreen, Command::scale, Command::upscaler, Command::look, Command::overscan};
++    const auto current = [](int i) {
++        switch (i) {
++        case port_settings::kFullscreen: return SDL_GetWindowFlags(g_window) & SDL_WINDOW_FULLSCREEN ? 1 : 0;
++        case port_settings::kResolution: return g_scale_auto ? 0 : std::clamp(static_cast<int>(ps2::video_scale()), 1, 4);
++        case port_settings::kUpscaler: return g_upscaler;
++        case port_settings::kLook: return g_look;
++        default: return g_overscan;
++        }
++    };
++    for (int i = 0; i < port_settings::kCount; ++i) {
++        int wanted = g_port_wanted[i].load();
++        if (wanted >= 0 && wanted != current(i)) menu_command(kCommand[i], wanted - current(i));
++        g_port_value[i].store(current(i));
++        if (wanted >= 0) g_port_wanted[i].compare_exchange_strong(wanted, -1);  // (a newer wish stays for the next time)
++    }
++}
++
+ bool is_help_key(SDL_Scancode k) {
+     const std::vector<int> &keys = g_keys.inputs[keymap::Help];
+     return std::find(keys.begin(), keys.end(), static_cast<int>(k)) != keys.end();
+@@ -1416,6 +1450,7 @@ void poll() {
+     const auto after_events = ps2::hitch::on() ? ps2::hitch::Clock::now() : ps2::hitch::Clock::time_point{};
+     for (int port = 0; port < ps2::pad_count(); ++port) poll_port(port);
+     show_notice();
++    sync_port_settings();
+     if (g_menu_redraw) menu_show_again();
+     if (ps2::hitch::on() && ps2::hitch::ms_since(after_events) > ps2::hitch::threshold_ms() / 3)
+         std::fprintf(stderr, "[hitch] reading the controllers and the notice took %.1f ms%s", ps2::hitch::ms_since(after_events), "\n");
+@@ -1927,6 +1962,12 @@ void finish_audio() {
+ 
+ void poll_input() { poll(); }
+ 
++int port_settings::get(Setting s) {
++    const int wanted = g_port_wanted[s].load();
++    return wanted >= 0 ? wanted : g_port_value[s].load();
++}
++void port_settings::set(Setting s, int value) { g_port_wanted[s].store(value); }
++
+ // Between open_window and run_window the runner loads what earlier runs compiled (the live vector programs and translated code windows,
+ // main.cpp). That can take long: on one player's PC a single library of the cache took 11 s to load (a virus scanner most likely) and the
+ // window took no message for about a minute. Windows marks such a window "not responding" after 5 s and ends the program when it is clicked
+@@ -2020,7 +2061,7 @@ bool open_window(bool fullscreen) {
+     if (!g_sharp_locked && g_keys.sharp_2d >= 0) ps2::os::set_env("PS2_SHARP_2D", std::to_string(g_keys.sharp_2d));
+     g_sharp_now = ps2::os::env("PS2_SHARP_2D").empty() ? 1 : std::clamp(std::atoi(ps2::os::env("PS2_SHARP_2D").c_str()), 0, 2);
+     g_sharp_next = g_sharp_locked ? g_sharp_now : (g_keys.sharp_2d >= 0 ? g_keys.sharp_2d : g_sharp_now);
+-    Uint32 flags = SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI | (fullscreen ? SDL_WINDOW_FULLSCREEN_DESKTOP : 0u);
++    Uint32 flags = SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI | (fullscreen || g_keys.fullscreen ? SDL_WINDOW_FULLSCREEN_DESKTOP : 0u);
+ #ifdef __APPLE__
+     if (!std::getenv("PS2_SDL_RENDERER")) flags |= SDL_WINDOW_METAL;
+ #endif

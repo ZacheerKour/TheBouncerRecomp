@@ -220,6 +220,26 @@ static int readKeysUpscaler() {
     return found;
 }
 static void writeKeysUpscaler(int upscaler) { writeKeysKeyValue(keysIniPath(), "upscaler", upscalerKeyWord(upscaler)); }
+static int readKeysFullscreen() {
+    std::ifstream f(narrow(keysIniPath()));
+    std::string line;
+    int found = -1;
+    while (std::getline(f, line)) {
+        std::string t;
+        for (char ch : line) if (ch != ' ' && ch != '\t' && ch != '\r') t.push_back((char)std::tolower((unsigned char)ch));
+        if (t == "fullscreen=on" || t == "fullscreen=1") found = 1;
+        if (t == "fullscreen=off" || t == "fullscreen=0") found = 0;
+    }
+    return found;
+}
+static void writeKeysFullscreen(bool on) { writeKeysKeyValue(keysIniPath(), "fullscreen", on ? "on" : "off"); }
+// keys.ini is the owner: the game's PC SETTINGS writes these too.
+static void readKeys() {
+    const int scale = readKeysScale(), upscaler = readKeysUpscaler(), fullscreen = readKeysFullscreen();
+    if (scale >= 0) g_scale = scale;
+    if (upscaler >= 0) g_upscaler = upscaler;
+    if (fullscreen >= 0) g_fullscreen = fullscreen == 1;
+}
 
 static void refreshDiscStatus() {
     g_discStatus = g_disc.empty() ? L"No disc selected." : validateDisc(g_disc);
@@ -241,10 +261,7 @@ static void loadIni() {
         }
         else if (k == "upscaler") { int u = parseUpscaler(v); if (u >= 0) g_upscaler = u; }
     }
-    int ks = readKeysScale();
-    if (ks >= 0 && ks <= 4) g_scale = ks;
-    int ku = readKeysUpscaler();
-    if (ku >= 0 && ku <= 3) g_upscaler = ku;
+    readKeys();
     if (g_disc.empty() && exists(defaultDisc())) g_disc = defaultDisc();
     refreshDiscStatus();
 }
@@ -255,6 +272,7 @@ static void saveIni() {
       << "\nupscaler=" << upscalerKeyWord(g_upscaler) << "\n";
     writeKeysScale(g_scale);
     writeKeysUpscaler(g_upscaler);
+    writeKeysFullscreen(g_fullscreen);
 }
 
 static void pickDisc() {
@@ -291,6 +309,7 @@ static bool launchGame() {
     // so the launcher and the in-game F1 settings stay in agreement.
     writeKeysScale(g_scale);
     writeKeysUpscaler(g_upscaler);
+    writeKeysFullscreen(g_fullscreen);
     SetEnvironmentVariableW(L"PS2_SCALE", nullptr);
     SetEnvironmentVariableW(L"PS2_WINDOW_TITLE", L"The Bouncer");
     backupCard();
@@ -304,6 +323,7 @@ static bool launchGame() {
     WaitForSingleObject(pi.hProcess, INFINITE);
     CloseHandle(pi.hThread); CloseHandle(pi.hProcess);
     backupCard();
+    readKeys();  // what the player changed in the game
     ShowWindow(g_hwnd, SW_SHOW); SetForegroundWindow(g_hwnd);
     return true;
 }

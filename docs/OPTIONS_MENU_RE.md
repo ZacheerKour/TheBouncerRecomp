@@ -66,7 +66,7 @@ The Options pages are drawn from hard-coded **arrays of 0x3C-byte entries in the
 `+0x00` flags: bit31 valid, low nibble = type (0 sprite from op_pnl/option atlas by id in +4, 1 text, 2 gradient box via 0x209930/0x209570, 3 filled rect), 0x20 = right-aligned text (Exit/Cancel), 0x100/0x400 variants (INFERRED);
 `+0x04` sprite id or style (sprites 0x0e = cross glyph, 0x0d = triangle glyph as used in the prompt bar, INFERRED; text 0x002c0000 / 0x00030004 = font+style, INFERRED);
 `+0x08 x`, `+0x0C y`, `+0x10 w`, `+0x14 h/ext` (floats, virtual 640x448 coordinates), `+0x18` scale (0.8, 1.4, ...), `+0x1C` letter spacing (e.g. -2.0),
-`+0x20` char* string (text entries) or 0x391330 (sprite state), `+0x28` colour count, `+0x2C..` colours (RGBA words, e.g. 0x0c808080).
+`+0x20` char* string (text entries) or 0x391330 (sprite state), `+0x24` colour count (icons: 3), `+0x28` 1 and `+0x2C` black's alpha for a type 2 shade (corrected 2026-12-16, was one word off).
 Example (CONFIRMED values): header strip at 0x350898: type 3 rect x0 y0 w640 h64; second at y=448. Text at 0x3506b8: x=15 y=16 w=248 scale 1.4 spacing -2 string "SOUND SETTINGS".
 Prompt bar entries at 0x3509c8: "Confirm" x=429 y=455 w=98 scale 0.8, "Exit" x=532 (right aligned flag 0x20), plus glyph entries id 0x0e at (403,453) and id 0x0d at (546,453) size 25x25.
 Page-chrome helpers (called by 0x2405b8 / 0x240a38): 0x241620(this, kind) colour-ramp / background, 0x241980(this,kind), 0x242490(this,kind), 0x240af0(this) header+footer strips (0x350898), 0x240b38(this,kind,0), 0x241288(this,kind,0)
@@ -130,3 +130,23 @@ Section 8's "UNPROVEN" items now work. A probe handler on `0x0023C328` (the retu
 
 How the hook is wired: `games/bouncer/probes.txt` lists addresses (hex, one per line), `scripts/port.sh` passes it to the translator, and
 the translated code calls `ps2::probe` there. `ps2::set_probe_handler` takes the port's handler. Sources in `src/` are built into `ps2run`.
+
+## 11. The tile and page as built (2026-12-16, `src/pcsettings/bouncer_menu.cpp`)
+
+Seen in headless runs from `g2_opt.state` with scripted pad presses (`work/exp/m2.png`, `m3.png`). The hooked addresses are in `src/pcsettings/probes.txt`.
+
+- **Top page phases** (`0x390fb8`): 0 opening, 1 coming back from a page, 2 idle, 3 going to a page, 4 closing. After its tiles and labels it
+  goes on at `0x2409D8` (idle, object in `s6`), `0x2405F0` (phases 0 and 4) and `0x240A70` (1 and 3, object in `s0`): our tile is drawn there.
+- **Cursor** (`0x390fb0`): 0 to 3 tiles, 4 EXIT, 5 ours. At `0x2407AC` the pad has been read (`s4` directions, `s2` pressed, `s0` held) and
+  the cursor has not moved; clearing `s4` takes the step. The game's own code handles Cross and Triangle with cursor 5.
+- **Opening page 6:** at `0x240550` the game asks "chosen tile below EXIT?" (`v0 < v1`); raising `v1` to 6 makes it play its own transition and
+  set `0x391340` = 6. At `0x240104` (page not known, `a1` = page, `a2` = object) our page runs; `a0` = 1 there leaves it and the game returns
+  to its top page with the cursor on our tile. The game then zeroes `0x391340`, so `0x240108` writes 6 back.
+- **Tile:** panel `0x20C0B8(this, type 3 entry, pressed, 0, alpha)`, shade (type 2 entry) when not focused, icon
+  `0x20D6C8(this, entry, number, alpha)`, frame `0x20CD00`. Any width works, and heights 32, 64 and 96. Slide and fade: table `0x351BF0`
+  (opening) or `0x351D40` (closing), first and last frame at +4 and +6, alphas at +8 and +12, x offsets at +16 and +20.
+- **Icons** (number): 0 TV screen (ours), 1 pad, 2 speaker, 3 film, 4 load and save, 5 to 10 languages. Entry word +4: `0x30019` normal,
+  `0x10019` focused, `0x18` pressed.
+- **Thin font (0) colours:** `0x29` normal, `0x25` focused. The bold font's colours come out blue or worse in it.
+- **Pressed label** (white with a blue glow): not possible with a layout entry; see `glowing_text` (text style fields 0 = 3, 8 = 1, 0x10 = 0x0B).
+- **Sounds:** 5 move, 6 confirm, 7 back, volume from `0x1FD1E8(1)`. Requested, not listened to.
