@@ -139,11 +139,23 @@ Mouse read_mouse() {
     return {p.x * 640.0f, (p.y * 448.0f + 3.0f) * 12.0f / 11.0f, p};
 }
 
+void number(std::uint32_t at, float value) { st32(at, std::bit_cast<std::uint32_t>(value)); }
+
+// With Japanese menus the game draws other entries and puts its own words in the first two while it does. So for a device without the
+// symbols those two go off the screen, and the third, a symbol, becomes a copy of the English line or, with symbols, of the English symbol.
+void write_japanese(std::uint32_t entries, float first, float second, std::uint32_t source, float symbol) {
+    const bool symbols = port_settings::prompt(false).empty();
+    const std::uint32_t third = entries + 0x78;
+    number(entries + 8, symbols ? first : 1200.0f), number(entries + 0x3C + 8, symbols ? second : 1200.0f);
+    for (std::uint32_t at = 0; at < 0x3C; at += 4) st32(third + at, ld32(source + at));
+    if (symbols) number(third + 8, symbol);
+}
+
 // The game's two prompt bars, for pages that say Exit and Cancel: four entries each, two texts and the symbols of Cross and Triangle. For a
 // device without these symbols the second text says it all.
 void write_prompts(bool back) {
-    static constexpr struct { std::uint32_t entries, text; const char *word; } kBars[] = {{0x3509C8, 0x382E58, "Exit"}, {0x350C28, 0x382E68, "Cancel"}};
-    const auto number = [](std::uint32_t at, float value) { st32(at, std::bit_cast<std::uint32_t>(value)); };
+    static constexpr struct { std::uint32_t entries, text; const char *word; std::uint32_t japanese; float first, cross; } kBars[] = {
+        {0x3509C8, 0x382E58, "Exit", 0x350AF8, 486, 460}, {0x350C28, 0x382E68, "Cancel", 0x350D58, 442, 416}};
     const std::string yes = port_settings::prompt(false), no = port_settings::prompt(true);
     std::uint32_t text = kPrompts;
     st16(kNoText, 0);
@@ -155,12 +167,14 @@ void write_prompts(bool back) {
         for (const std::uint32_t symbol : {second + 0x3C, second + 0x78}) number(symbol + 0x10, yes.empty() ? 25.0f : 0.0f), number(symbol + 0x14, yes.empty() ? 25.0f : 0.0f);
         Painter::write((yes + " : Confirm    " + no + " : " + (back ? "Back" : bar.word)).c_str(), text);
         text += 0x80;
+        write_japanese(bar.japanese, bar.first, 532, yes.empty() ? second + 0x3C : second, bar.cross);
+        const float size = yes.empty() ? 25.0f : 0.0f;  // of Triangle
+        number(bar.japanese + 0xB4 + 0x10, size), number(bar.japanese + 0xB4 + 0x14, size);
     }
 }
 
 // The same for the Pause menu: one text on its top page; on the others two and the symbol of Triangle.
 void write_pause_prompts(bool top, bool back) {
-    const auto number = [](std::uint32_t at, float value) { st32(at, std::bit_cast<std::uint32_t>(value)); };
     constexpr std::uint32_t kTop = 0x349918, kFirst = 0x349A08, kSecond = kFirst + 0x3C, kSymbol = kSecond + 0x3C;
     const std::string yes = port_settings::prompt(false), no = port_settings::prompt(true);
     const bool symbols = yes.empty();
@@ -174,6 +188,14 @@ void write_pause_prompts(bool top, bool back) {
     number(kFirst + 8, symbols && back ? 320.0f : 120.0f);
     number(kSymbol + 8, back ? 541.0f : 358.0f);
     number(kSymbol + 0x10, symbols ? 25.0f : 0.0f), number(kSymbol + 0x14, symbols ? 25.0f : 0.0f);
+
+    // in Japanese; the game's words for START and Triangle are pointers that only these prompts use
+    constexpr std::uint32_t kTopJapanese = 0x349990, kStartWords = 0x345B0C, kBackWords = 0x345B20, kBackWord = 0x345AE4;
+    for (std::uint32_t at = 0; at < 0x3C; at += 4) st32(kTopJapanese + at, ld32(kTop + at));
+    if (symbols) st32(kTopJapanese, 0x80000421), number(kTopJapanese + 0x18, 0.64f);  // the size of the Japanese font
+    st32(kStartWords, symbols ? 0x37F330 : kPrompts);
+    st32(kBackWords, back ? ld32(kBackWord) : 0x37F3A0);
+    write_japanese(0x349AF8, back ? 320.0f : 194.0f, 320, symbols ? kSymbol : kSecond, back ? 555.0f : 430.0f);
 }
 
 // --- the tile on the game's top page ---

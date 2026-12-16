@@ -6,7 +6,8 @@
   python tools/devtest.py shot <name> "<frames>" <frame:button> ...
                                        start in the game's Options screen, press buttons, and put the frames in shots/<name>.png
                                        (frames count from the start of the Options screen; --boot: from power-on instead; --fight: from a
-                                       fight, where start opens the Pause menu; --fight2, --fight3: the game's other two Pause menus)
+                                       fight, where start opens the Pause menu; --fight2, --fight3: the game's other two Pause menus;
+                                       --japanese: with Japanese menus, not with --boot)
   python tools/devtest.py window       a visible window for a person: starts in the Options screen, with its own card and keys.ini,
                                        both kept for the next run
 
@@ -79,7 +80,18 @@ def fight_state(kind=1):
     return copy
 
 
-def run(name, frames, presses, *extra, keys=None, boot=False, fight=0, sound=None, pad=()):
+def japanese(state):
+    """A copy of a state with the game's menus in Japanese."""
+    data = bytearray(state.read_bytes())
+    data[0x5C4 + 0x3DAAC4] |= 8
+    if state == STATE:
+        data[0x5C4 + 0x346F78] = 1  # the Options screen has already read it
+    copy = WORK / f"japanese_{state.name}"
+    copy.write_bytes(data)
+    return copy
+
+
+def run(name, frames, presses, *extra, keys=None, boot=False, fight=0, sound=None, pad=(), in_japanese=False):
     """One run to the given frame on a fresh card; returns its log. fight: start in a fight with that Pause menu, not in the Options screen. With keys (a file) the window code runs, hidden; sound is a file for what the
     sound device gets (raw 16-bit samples); pad has steps for a virtual controller, such as "40 button 0 a 4"."""
     card = WORK / "cards" / f"{name}.ps2"
@@ -90,7 +102,8 @@ def run(name, frames, presses, *extra, keys=None, boot=False, fight=0, sound=Non
     start = 0 if boot else FIGHT if fight else OPTIONS
     args = game_args(card) + ["--frames", str(start + frames), *extra]
     if not boot:
-        args += ["--load-state", str(fight_state(fight) if fight else make_state())]
+        state = fight_state(fight) if fight else make_state()
+        args += ["--load-state", str(japanese(state) if in_japanese else state)]
     for p in later(presses, start):
         args += ["--press", p + ":4"]
     env = {k: v for k, v in os.environ.items() if not k.startswith("PS2_") or k == "PS2_PAD_LOG"}
@@ -209,6 +222,16 @@ def saved(keys, names=DEFAULTS):
     return {s: values.get(s) for s in names}
 
 
+def pictures(name, frames, presses, fight=0, boot=False, **more):
+    """One run as in run(); returns its pictures at these frames."""
+    start, folder = 0 if boot else FIGHT if fight else OPTIONS, SHOTS / name
+    shutil.rmtree(folder, ignore_errors=True)
+    folder.mkdir(parents=True)
+    at = [a for f in frames for a in ("--frame-at", str(start + f))]
+    run(name, max(frames) + 2, presses, "--frames-dir", str(folder), *at, boot=boot, fight=fight, **more)
+    return [Image.open(folder / f"frame_{start + f:05d}.ppm").convert("RGB") for f in frames]
+
+
 def check():
     results = []
 
@@ -270,6 +293,16 @@ def check():
         expect(f"PC SETTINGS in Pause menu {kind}: changes on two visits, and the game goes on", [saved(keys, ["volume", "upscaler"]), resumed > 1.5 * dark],
                [{"volume": "95", "upscaler": "spatial"}, True])
         keys.unlink()
+
+    # Japanese menus: the game's top page, then PC SETTINGS and its Graphics page, which have to look as they do in English
+    for fight, what in ((0, "Options"), (1, "Pause menu")):
+        presses = ["20:start", "50:down", "65:cross", "120:down", "135:cross"] if fight else ["10:down", "24:down", "40:cross", "120:down", "135:cross"]
+        shown = (45 if fight else 5, 110, 160)
+        english, theirs = (pictures(f"{'japanese' if j else 'english'}{fight}", shown, presses, fight, keys=keys, in_japanese=j) for j in (False, True))
+        strips = [p.crop((0, p.height * 415 // 448, *p.size)).tobytes() for p in (english[0], theirs[0])]
+        expect(f"Japanese menus, {what}: the prompts name the keys, and our pages are as in English",
+               [english[0].tobytes() != theirs[0].tobytes(), strips[0] == strips[1], *(x.tobytes() == y.tobytes() for x, y in zip(english[1:], theirs[1:]))], [True] * 4)
+        keys.unlink(missing_ok=True)
 
     loudness = []  # of the sounds of moving through the menu: the Options screen has no music
     presses, end = timed(TO_MENU + " down" * 12)
@@ -403,19 +436,14 @@ def check():
 
 def shot(name, frames, *presses):
     fight = next((i for i, flag in enumerate(("--fight", "--fight2", "--fight3"), 1) if flag in presses), 0)
-    start = 0 if "--boot" in presses else FIGHT if fight else OPTIONS
+    boot, in_japanese = "--boot" in presses, "--japanese" in presses
     presses = [p for p in presses if not p.startswith("--")]
-    frames = [int(f) + start for f in frames.split()]
-    folder = SHOTS / name
-    shutil.rmtree(folder, ignore_errors=True)
-    folder.mkdir(parents=True)
-    at = [a for f in frames for a in ("--frame-at", str(f))]
-    run(name, max(frames) + 2 - start, presses, "--frames-dir", str(folder), *at, boot=start == 0, fight=fight)
-    pictures = [Image.open(folder / f"frame_{f:05d}.ppm") for f in frames]
-    w, h = pictures[0].size
-    columns = min(3, len(pictures))
-    sheet = Image.new("RGB", (w * columns, h * -(-len(pictures) // columns)))
-    for i, p in enumerate(pictures):
+    frames = [int(f) for f in frames.split()]
+    sheets = pictures(name, frames, presses, fight, boot=boot, in_japanese=in_japanese)
+    w, h = sheets[0].size
+    columns = min(3, len(sheets))
+    sheet = Image.new("RGB", (w * columns, h * -(-len(sheets) // columns)))
+    for i, p in enumerate(sheets):
         sheet.paste(p, (i % columns * w, i // columns * h))
     sheet.save(SHOTS / f"{name}.png")
     print(SHOTS / f"{name}.png")
