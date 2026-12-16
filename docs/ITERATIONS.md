@@ -56,3 +56,17 @@
   submodule).
 - Local checks passed: `repository check ok: 28 tracked entries`; shell syntax
   ok; source zip built (1,233,210 bytes, 28 files).
+
+
+## Correction ? state-loaded benchmark invalidated (this batch)
+
+- The `work/gameplay.state` save state recorded at frame 28500 does not resume
+  in gameplay on load; it returns to the title screen. All 300/600-frame
+  "gameplay" timings in Iterations 1 and 4 therefore measured the title
+  screen, not the brawl, and the widescreen state check was invalid for the
+  same reason.
+- `tools/bench.py` was rewritten to benchmark from boot with the scripted
+  Story Mode path. Valid headless baseline: 30,000 frames in 135.09 s (3.70x
+  the 500 s 60 Hz target), 17,695 new pictures in 30,000 refreshes.
+- `docs/PERF_BASELINE.md` was corrected; no renderer or widescreen conclusion
+  is drawn from the invalid state runs.
