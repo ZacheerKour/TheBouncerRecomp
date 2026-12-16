@@ -35,3 +35,5 @@ jobs:
           $p = Start-Process -FilePath .\TheBouncerRecomp.exe -ArgumentList '--selftest','selftest.txt' -Wait -PassThru
           Get-Content selftest.txt
           if ($p.ExitCode -ne 0) { exit 1 }
+      - name: Source release zip guard
+        run: python tools/package.py

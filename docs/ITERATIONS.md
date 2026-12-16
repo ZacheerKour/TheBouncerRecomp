@@ -197,3 +197,8 @@
   in a clean worktree). `--frames-dir` was found to capture the internal GS
   picture, not the window output, so present-output visual comparison remains
   the next G6 gap.
+- G5 release guard: `tools/package.py` now validates the zip it writes (and
+  supports `--verify <zip>`): entry paths, game extensions/names, excluded
+  local folders, private home paths and non-noreply e-mails. Built and checked
+  `dist/TheBouncerRecomp-0.1.0-source.zip`: 42 entries, check ok; CI now runs
+  the package guard after the launcher selftest.
