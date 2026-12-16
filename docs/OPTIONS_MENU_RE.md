@@ -90,9 +90,58 @@ Script side: `_MENU.get_pad_now` handler 0x1d33a0 returns 0x2012b8 (now); `get_p
 id 5 = cursor move (up/down/left/right), id 6 = confirm (cross), id 7 = cancel/back (triangle). Sites: Sound page 0x243260/0x2432a0/0x2432ec/0x243354 (id 5), 0x2433a0 (6), 0x24343c (7); Options top 0x24087c..0x2409a4.
 Which id is "confirm" vs "cancel" is INFERRED from the button masks of the surrounding branch (0x40 cross vs 0x10 triangle), not heard.
 
-## 7. Pause menu (brief, mostly INFERRED)
-Strings "SKIP", "CONTINUE", "END GAME", "LOAD", "SAVE?"(SAVE) live in the same message pool (pointer pool 0x34cd00..0x34ce70). Code that references that pool: 0x234bc0 (~0x850 bytes, text-item draw using
-0x20ae78/0x205470/0x204870, reads 0x391248), 0x2302c4, 0x231db4, 0x2338c8, 0x2345ec, 0x235c48, 0x236368, 0x2380cc (all in the 0x22xxxx..0x238xxx range = Load/Save/memory-card messaging). I did not identify the pause menu's tile functions or cursor global; `work/g1_brawl.state` was not analysed.
+## 7. Pause menu (researched 2026-12-16; picture `docs/screenshots/pause-menu.png`)
+
+Run from `work/g1_brawl.state` (loads at frame 28600; START at 28620 opens, opening ends 28630, idle after). Helpers: `work/re/pz.py`
+(headless run + pictures + one save), `pause_dump.py STATE` (layout arrays and globals), `pause_mock.py` and `pause_kind.py` (scratch
+copies of a state: bigger window, other pause kind). Pause draws and input are native code on the same MenuObj as Options. CONFIRMED = seen in a run (watch, picture), INFERRED = read from code only.
+
+**Call chain (CONFIRMED by watch + code).** Game main loop at `0x100870` (state `s0`: 0 playing, 1 paused) -> `0x2b3540` polls START and starts a pause (`0x2b3730`) -> while
+paused it calls `0x2b3798` -> `0x2b33b0(kind)` builds the MenuObj on the stack (`{pktbuffer, gif tag, 0}`) -> `0x20D9F8(obj, mode)` (same dispatcher as Options, table `0x346F20`)
+-> mode 0xB = `0x219DA8(obj)` = **the pause menu, once per frame, obj in a0 (saved in `s7`)**. `kind` = `*0x3918FC`, set by the script native at `0x2b36f8` (also enables the pause `0x3918F8`):
+1 = mode 0xB (this brawl), 2 = mode 0xC `0x21A478`, 3 = mode 0xD `0x21AB60`. Result `0x3918E4` (1 = resume, -1 = title screen). Session flag `0x391124` (set by `0x20D950`, cleared by `0x20D9A8`).
+
+**Page dispatcher in `0x219DA8` (CONFIRMED).** `0x390FB8` = page: 0 top, 1 STATUS `0x21E2D0`, 2 EXTRA SKILLS `0x21EAC0`, 3 "Return to title screen?" `0x21F7B0`; top page `0x21B260` (kind 2: `0x21C408`, kind 3: `0x21D3A0`).
+Calls at `0x21A2DC/2EC/2FC/30C`; any other page number (4 and up) goes to `0x21A2D4`: `b 0x21A318` with `sw zero,0x390FB8` in its delay slot (the page is reset to 0, `t1` = `r9` = 0, nothing drawn).
+The page's return value is in `t1` (`r9`): 0 stay; on the top page 1..3 = tile+1 opens that page (`0x21A384..0x21A3B0`: sets `0x390FB8` = value, cursor 0, count `sp[value]` = garbage for 4+), 4 = leave (resume). On a sub-page: -1 = leave to title, 4 = resume, any other = back to the top page
+(`0x21A404..0x21A42C`: `0x346F78=-1`, `0x346F7C=9`, cursor = page-1 at `0x21A424`, count 3, page 0). A frame after the top page chose a page the new page starts with `0x346F78=0`, `0x346F7C=0` (reset at `0x21A31C`).
+
+**Globals (CONFIRMED values from watch).** `0x390FB0` cursor: 0 TL STATUS, 1 BL EXTRA SKILLS, 2 TR TITLE SCREEN, 3 BR EXIT (starts 3, same grid maths as Options: up needs `cursor&1`, down `!(cursor&1)`, left `cursor&2`, right `!(cursor&2)`);
+`0x390FB4` last index (3, table `0x3816D8` = 3,3,3,1); `0x346F70` page initialised; `0x346F74` input lock (0 until no button of mask 0x850 is held); `0x346F78` phase: 0 opening, 1 idle, 2 leaving (tile chosen), 3 done (return value goes out once), -1 back from a sub-page;
+`0x346F7C` frame counter 0..10 (counts up when opening or leaving to a page, down from 10 for EXIT, 9 to -1 when coming back); `0x346F80` chosen = cursor+1 (4 = EXIT, also START and Triangle); `0x346F84` = `0x1FD2A0()` (0 here; 1 selects other strings and prompt arrays `0x349990/0x349AF8`, INFERRED language variant);
+`0x346F88` latched button (0x40 Cross, 0x10 Triangle, acts on release); `0x346F8C` sfx volume (`0x1FD1E8(1)`). Timeline: START 28620, opening to 28630, Cross on EXIT at 28660 gives chosen at 28665, done 28676 (11 frames), result 1.
+
+**Pad (CONFIRMED in code).** In the top page `s4` (`r20`) = `0x201288(0x20AE60())` directions pressed (0x1000 up, 0x4000 down, 0x8000 left, 0x2000 right), `s5` (`r21`) = face buttons pressed (0x40 Cross, 0x10 Triangle, 0x800 START), `0x100(sp)` held,
+`0x104(sp)` released (pad vtable +0x24, +0x1C, +0x2C; vtable +0x14 must return 0x79 or all are zeroed). Idle, nothing latched, no START: `0x21B6A4` handles directions (sfx 5 move, `0x28D3B0(1,5,vol,vol)`). Cross/Triangle latch at `0x21B5CC..0x21B634`, take effect on release at `0x21B7AC`
+(sfx 6 / 7), START at `0x21B64C` (chosen 4, sfx 7). Triangle also moves the cursor to the last index.
+
+**Drawing, top page (same MenuObj and helpers as Options).** Order inside `0x21B260`: `0x220500(obj, anim)` dim overlay (array `0x3497E8`); in opening/leaving `0x209FC8` sets a zoom about (320,240) from record `0x34BA38` (opening, EXIT) or `0x34BAA8` (leaving to a page): flags 1 alpha (+8,+C), 8 and 0x10 scale x and y (+0x20..+0x2C, 0.95 to 1.0),
+pivot +0x30/+0x34; `f21` = alpha for everything, and it is reset by `0x209FC8(0)` at `0x21C1EC`. Window: array `0x349DC8` (8 entries) via `0x20B820` one by one: bg 128,80 384x256 (type 3 with 0x100), header 384x32, description panel 128,240 384x96 (+ shade), text PAUSE 1.4 (+4 `0x0F0002`), MENU right aligned (`0x170002`), objective text "STAGE CLEAR :" at y 251.
+Tiles: panels `0x20C0B8` from `0x34AA38` (4 type-3 entries 192x64 at (128,112) (128,176) (320,112) (320,176), pressed flag = cursor tile and latched button held), shades `0x209570` from `0x34AB28` (type 2, +0x24=1, +0x28=1, +0x2C=0x26) for the unfocused tiles, labels `0x20AE78` + `0x205470` + `0x204870` from `0x34AC18` (flags 0x11 centred, font 2 colour `0x15` grey, EXIT `0x05`, focused `0x13` white or 3 green for EXIT, y = tile y+21, spacing 1.0),
+objective lines `0x34AD08/0x34AD44` (y 279, 307; text from table `0x349790`), focus frame `0x20CD00(obj, copy of the panel entry of the cursor tile, 1.0)` at `0x21C1D0` (idle, nothing held), then `0x2205C8(obj, anim)` bottom strip (`0x349860`) and `0x2206B8(obj, anim, 0)` prompt (`0x349918`: "START button : Exit" x 320 w 310 right aligned, scale 0.8, font 0 colour `0x2C`).
+Strings: PAUSE `0x381598`, MENU `0x3815A8`, STAGE CLEAR `0x3815B8`, STATUS `0x3815D8`, EXTRA SKILLS `0x3815E8`, TITLE SCREEN `0x381638`, EXIT `0x381658`, SKIP `0x381668`, "Return to title screen" `0x381608`, "START button : Exit" `0x381540`, "Return to PAUSE MENU" `0x381568`. `0x20D6C8` (icons) is not used. Sub-pages draw like `0x34A150` (window 256 high, header, page name `0x170002`) with `0x2206B8(obj, anim, 1)` (prompt array `0x349A08`: START + Triangle "Return to PAUSE MENU").
+
+**Variants (CONFIRMED by pictures, `build/devtest/pause/kinds.png`).** Kind 1 (4 tiles, description box) is what the brawl uses. Kind 2 (`0x21C408`): 5 tiles, array `0x34A678`, SKIP at (320,240) = cursor 4, empty panel at (128,240), window 224 high (`0x349BE8`), no description box. Kind 3 (`0x21D3A0`): the 4 tiles, window 160 high (`0x349FE8`), no description box.
+No code path hides EXTRA SKILLS or TITLE SCREEN (loops are fixed). Which stages use kind 2 and 3 is INFERRED (scripts call the native at `0x2b36f8`; not searched). A hook for kind 1 does nothing in the others.
+
+**Room for a fifth tile (CONFIRMED with `pause_mock.py`: window 256 -> 320, description panel, its shade and the three texts moved down 64; `build/devtest/pause/mock.png`).** The tiles end at y 240 and the description box starts there. A free row y 240..304 (128..512, any width) opens when the data in `0x349DC8` is changed once at start: `+0x14` of entry 0 = 320, `y` (+0xC) of `0x349E40` and `0x349EB8` = 304,
+of `0x349F6C` = 315, of `0x34AD08` = 343, of `0x34AD44` = 371 (the window then ends at 400, the prompt strip starts at 448). Only kind 1 uses these entries. Cursor 4 would be that tile.
+
+### Proposed hooks, kind 1 (INFERRED from code, not run; `r` = register, `f` = FPU register, probe runs before the instruction)
+| Need | Address (instruction) | Live registers / action |
+|---|---|---|
+| Draw the tile, every phase | `0x21BF50` (`lw a0,0xfc(sp)`, after the label loop; `0x21BF4C` is a delay slot, do not use) | obj = `r22` (s6); alpha = `f21`; phase `0x346F78`, counter `0x346F7C`; focus = cursor 4; pressed = cursor 4 and `0x346F88` != 0 and `0x100(sp)` bit set. The zoom set by `0x209FC8` is still on, so no offsets are needed. Same panel/shade/label calls as Options (`0x20C0B8`, shade, `0x20B820` text `+4 = 0x150002` normal, `0x130002` focused, flags 0x11), no icon |
+| Take cursor steps | `0x21B6A4` (`andi v0,s4,0x1000`; idle, nothing latched, no START) | `r20` directions (clear it to take the step), `r21` buttons. Cursor 1 or 3 + down -> 4, sfx 5; cursor 4: up -> 1, other keys ignored and `r20` = 0 (the game's maths would make 5) |
+| Skip the focus frame of the game | `0x21C130` (`bnez v0,0x21C1E4`) | if cursor == 4 set `r2` = 1 (the game would frame `0x34AB28`, the STATUS tile); draw our own frame in the tile hook |
+| Open our page | `0x21A390` (`sw zero,0x390FB0`, after `move a3,t1`) | `r9` = 5 (chosen 5 from cursor 4) -> set `r7` = 4 (page 4) and `r9` stays; the game does its own leaving animation first |
+| Run our page each frame | `0x21A2D4` (`b 0x21A318`) | page `r7` == 4: obj = `r23` (s7). Draw: `0x220500(obj,1)`, window entries like `0x34A150`, rows, `0x2205C8(obj,1)`, `0x2206B8(obj,1,1)`. Pad: `0x390E58/0x390E68[2*port]`, port `0x391134`. Return in `r9`: 0 stay, 1 back, 4 resume, -1 title. Set our own flag here |
+| Keep page 4 | `0x21A318` (`beqz t1,0x21A430`) | when our flag is set write 4 to `0x390FB8` (the delay slot at `0x21A2D8` zeroed it); the game then returns to the top page itself when `r9` = 1 |
+| Cursor on return | `0x21A424` (`sw v1,0x390FB0`) | `r7` == 4 (our page) -> `r3` = 4; clear our flag |
+Our page has to leave on Triangle (`r9` = 1, sfx 7) and START (`r9` = 4); the game's top page already handles Cross and START for tile 4.
+
+**Art and scratch (7).** `0xE0000..0xE0300` and all of `0x80000..0x100000` are zero in `play`, `open` and `pause` states of the brawl (checked with `ram.py`, not after returning from a sub-page). Fonts 0 and 2 are in VRAM (atlas tbp `0x3E00` is drawn by the pause; its labels are font 2, its prompt font 0).
+The Options art is NOT loaded: a traced pause frame (`PS2_TRACE_DRAWS`) draws no tbp `0x3980`, `0x39CB`, `0x3B05`, `0x3CC0`, `0x37DF` (what the Options tiles, strips and icons use) and VRAM there holds other textures. The pause uses its own panel sheet (tbp `0x2A1D`, 256x128). So no icon from sheet 0x19 (`0x20D6C8`): a text-only tile like the game's.
+UNPROVEN: every hook above (the addresses were not probed; the register choices are from the disassembly), the pad vtable meanings of `0x100(sp)`/`0x104(sp)`, kinds 2 and 3 in play and their hook addresses, whether `0x346F84` = 1 changes the tile area.
 
 ## 8. Hook points
 1. **Wrap 0x240058 (`OptionsScreen`)**: once per frame while the Options screen is up (called from 0x23c320 inside 0x23c248, which 0x20d9f8 calls through table 0x346f20), on the menu/game main guest thread in the same pass that builds the frame's packets. Call the original first, then (if `*0x391340 != 0` or `==0` as needed) emit extra draw calls into `this[0]` pktbuffer: they land after all of the page's draws (on top) and before the frame is kicked. Use `0x391340` (page 0..4) to know which page is showing; use a new value >=5 would hit the `sltiu v0,a1,5` guard at 0x24008c (resets to 0), so a custom page must be hooked by wrapping, not by adding a table entry.
