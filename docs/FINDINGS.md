@@ -121,7 +121,8 @@ starts with `LOAD` focused; `SAVE` is one Right press away. A formatted 8 MB
 card is needed before saving; the launcher/build creates
 `games/bouncer/bouncer.ps2` with the toolkit's `mcformat.py`.
 
-The launcher currently uses the title/main-menu capture checked in under
+The launcher is per-monitor DPI aware (v2) and exposes 1x/2x/3x/4x internal
+scale matching the runtime's 1..4 range; it uses the title/main-menu capture checked in under
 `docs/screenshots/title-main-menu.png` as its art panel (or `launcher-art.png`
 beside the exe if supplied). It launches `ps2-native-recomp`'s `ps2run.exe`
 with the disc, `--window`/`--fullscreen`, `--widescreen`, `PS2_SCALE` and the

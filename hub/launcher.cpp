@@ -31,7 +31,7 @@ static WORD g_padPrev = 0;
 static std::wstring g_disc, g_status;
 static RECT g_playRc, g_setRc, g_quitRc;
 static RECT g_optRc[2];
-static RECT g_resRc[3];
+static RECT g_resRc[4];
 static RECT g_sPlayRc, g_sBackRc;
 
 static std::wstring exeDir() {
@@ -63,7 +63,7 @@ static void loadIni() {
         if (k == "disc") g_disc = widen(v);
         else if (k == "fullscreen") g_fullscreen = (v == "1" || v == "true");
         else if (k == "widescreen") g_wide = (v == "1" || v == "true");
-        else if (k == "scale") { try { g_scale = std::clamp(std::stoi(v), 1, 3); } catch (...) { g_scale = 2; } }
+        else if (k == "scale") { try { g_scale = std::clamp(std::stoi(v), 1, 4); } catch (...) { g_scale = 2; } }
     }
     if (g_disc.empty() || !exists(g_disc)) g_disc = defaultDisc();
 }
@@ -113,7 +113,7 @@ static bool launchGame() {
 static void layout() {
     g_playRc = { 600, 250, 964, 306 }; g_setRc = { 600, 320, 964, 376 }; g_quitRc = { 600, 390, 964, 446 };
     g_optRc[0] = { 600, 204, 964, 254 }; g_optRc[1] = { 600, 264, 964, 314 };
-    g_resRc[0] = { 600, 360, 716, 410 }; g_resRc[1] = { 724, 360, 840, 410 }; g_resRc[2] = { 848, 360, 964, 410 };
+    g_resRc[0] = { 600, 360, 684, 410 }; g_resRc[1] = { 690, 360, 774, 410 }; g_resRc[2] = { 780, 360, 864, 410 }; g_resRc[3] = { 870, 360, 954, 410 };
     g_sPlayRc = { 600, 448, 964, 500 }; g_sBackRc = { 600, 512, 964, 564 };
 }
 static int hit(POINT p, bool settings) {
@@ -121,7 +121,7 @@ static int hit(POINT p, bool settings) {
         if (PtInRect(&g_playRc, p)) return 0; if (PtInRect(&g_setRc, p)) return 1; if (PtInRect(&g_quitRc, p)) return 2;
     } else {
         for (int i = 0; i < 2; ++i) if (PtInRect(&g_optRc[i], p)) return 10 + i;
-        for (int i = 0; i < 3; ++i) if (PtInRect(&g_resRc[i], p)) return 12 + i;
+        for (int i = 0; i < 4; ++i) if (PtInRect(&g_resRc[i], p)) return 12 + i;
         if (PtInRect(&g_sPlayRc, p)) return 1;
         if (PtInRect(&g_sBackRc, p)) return 2;
     }
@@ -209,11 +209,11 @@ static void draw(Graphics &g) {
         row(0, L"Fullscreen", g_fullscreen ? L"ON" : L"OFF", g_fullscreen);
         row(1, L"Widescreen 16:9", g_wide ? L"ON" : L"OFF", g_wide);
         text(g, L"Resolution", 600, 330, 13, Color(255, 196, 36, 48), FontStyleBold);
-        for (int i = 0; i < 3; ++i) {
+        for (int i = 0; i < 4; ++i) {
             RECT rc = g_resRc[i]; bool on = (g_scale == i + 1);
             bool rf = g_settings && g_focus == 2; SolidBrush b((on || rf) ? Color(255, 40, 54, 78) : Color(255, 22, 30, 44)); Pen p((on || rf) ? Color(255, 120, 240, 180) : Color(255, 66, 82, 108), (on || rf) ? 1.8f : 1.2f);
             roundRect(g, Rect(rc.left, rc.top, rc.right - rc.left, rc.bottom - rc.top), 5, b, p);
-            static const wchar_t *labels[3] = { L"1x native", L"2x sharp", L"3x max" };
+            static const wchar_t *labels[4] = { L"1x native", L"2x sharp", L"3x high", L"4x ultra" };
             centered(g, labels[i], rc, 14, on ? Color(255, 120, 240, 180) : Color(255, 220, 226, 238), on ? FontStyleBold : FontStyleRegular);
         }
         text(g, L"Changes are saved to launcher.ini and apply on the next Play.", 600, 424, 12, Color(255, 125, 140, 162));
@@ -229,7 +229,7 @@ static void adjust(int dir) {
     if (!g_settings) return;
     if (g_focus == 0) g_fullscreen = !g_fullscreen;
     else if (g_focus == 1) g_wide = !g_wide;
-    else if (g_focus == 2) g_scale = std::clamp(g_scale + dir, 1, 3);
+    else if (g_focus == 2) g_scale = std::clamp(g_scale + dir, 1, 4);
     else return;
     saveIni(); InvalidateRect(g_hwnd, nullptr, FALSE);
 }
@@ -242,7 +242,7 @@ static void activate(int n) {
     }
     if (n == 0) { g_fullscreen = !g_fullscreen; saveIni(); }
     else if (n == 1) { g_wide = !g_wide; saveIni(); }
-    else if (n == 2) { g_scale = (g_scale % 3) + 1; saveIni(); }
+    else if (n == 2) { g_scale = (g_scale % 4) + 1; saveIni(); }
     else if (n == 3) { launchGame(); return; }
     else if (n == 4) { g_settings = false; g_focus = 0; }
     InvalidateRect(g_hwnd, nullptr, FALSE);
@@ -281,6 +281,7 @@ static LRESULT CALLBACK proc(HWND h, UINT m, WPARAM w, LPARAM l) {
             else if (n == 12) { g_scale = 1; saveIni(); }
             else if (n == 13) { g_scale = 2; saveIni(); }
             else if (n == 14) { g_scale = 3; saveIni(); }
+            else if (n == 15) { g_scale = 4; saveIni(); }
             else if (n == 1) { launchGame(); }
             else if (n == 2) { g_settings = false; g_focus = 0; }
             InvalidateRect(h, nullptr, FALSE);
@@ -309,6 +310,12 @@ static LRESULT CALLBACK proc(HWND h, UINT m, WPARAM w, LPARAM l) {
 }
 
 int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show) {
+    // Per-monitor DPI awareness v2 so the launcher is drawn at native pixels on 4K/high-DPI displays.
+    if (HMODULE u = GetModuleHandleW(L"user32.dll")) {
+        typedef BOOL (WINAPI *SetDpiCtxFn)(HANDLE);
+        auto setCtx = reinterpret_cast<SetDpiCtxFn>(GetProcAddress(u, "SetProcessDpiAwarenessContext"));
+        if (setCtx) setCtx(reinterpret_cast<HANDLE>(-4)); else SetProcessDPIAware();
+    }
     g_inst = inst; g_base = exeDir();
     GdiplusStartupInput si; GdiplusStartup(&g_gdiplusToken, &si, nullptr);
     loadIni(); g_disc = g_disc; // may point to default disc.iso
