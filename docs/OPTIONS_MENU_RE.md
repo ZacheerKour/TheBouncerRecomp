@@ -224,3 +224,16 @@ It replaces the hooks proposed in section 7: fewer are needed, because the game 
   shades go over it. Panels are built from pieces 32 high: 48 cuts the piece off. Buttons are panels, because the art of type 4 is not loaded.
 - **Colours:** labels `0x15`, EXIT `0x05`, shade `0x26` (the Options use `0x17`, `0x07`, `0x46`).
 - **Esc** is Start in play and Triangle in a menu. One press only does the first, since the game waits until no button is held (`0x346F74`).
+
+## 13. Japanese menus (2026-12-16; the only other menu language of this disc)
+
+- **Switch:** LANGUAGE SELECTION, Menus, Japanese, OK. From the Options screen: `devtest.py shot lang "200 330" 10:down 20:right 40:cross 120:down
+  130:down 170:right 190:down 210:cross`. In RAM it is bit 3 of the byte at `0x3DAAC4` (read by `0x1FD2A0(2)`; bits 0 and 1 subtitles, bit 2
+  dialog; read from code, setting the byte in a state is not tried).
+- **Seen:** our tile in the Options draws right, so the Latin fonts stay loaded. Not looked at yet: our pages, and the Pause menu.
+- **Device prompts (expected fault, from code, not seen):** in Japanese the game uses other prompt arrays, `0x350AF8` and `0x350D58` (Options), `0x349990`
+  and `0x349AF8` (Pause), and replaces the text of entries 0 and 1 while drawing. `write_prompts` and `write_pause_prompts` only change
+  the English arrays, so the console's symbols should still show with keys or a mouse.
+- **Proposed fix (not run):** the replacing is skipped when the language register is not 1 at `0x241548` (`bne s0,a0`: set `s0` = 0) and at
+  `0x220954` (`bne a0,s5`: set `a0` = 0). Hook both when `prompt()` is not empty, and write our text into the Japanese arrays as well. The
+  words in the game's code: Confirm `*0x345AE0`, Exit `*0x345AE4`, Cancel `*0x345AEC`, "Return to PAUSE MENU" `*0x345B20`. Entries have flag `0x400` and scale 0.64.

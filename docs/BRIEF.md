@@ -15,10 +15,12 @@ handoff; keep it under two pages. Open work is in beads (`bd ready`), not here.
   0006 again after a change there: `bash tools/make_patch.sh`.
 - `src/pcsettings` is our menu, drawn by the game's own functions. `menu.cpp` is the model
   (pages, rows, cursor) and knows nothing about the game. `bouncer_menu.cpp` hooks the
-  Options screen at the addresses in `probes.txt` and draws. `game_text.hpp` turns text into
+  Options screen and the three Pause menus at the addresses in `probes.txt` and draws. `game_text.hpp` turns text into
   the game's two-byte characters. Addresses and structures: `OPTIONS_MENU_RE.md`; section 10
-  is what calling the game's code proved, section 11 is the menu as built.
-- The game has cursors 0 to 3 for its tiles and 4 for EXIT; ours is 5 and opens page 6.
+  is what calling the game's code proved, sections 11 (Options) and 12 (Pause) are the menu as built.
+- Options: the game has cursors 0 to 3 for its tiles and 4 for EXIT; ours is 5 and opens page 6.
+- Pause: three menus (fight, scene with SKIP, plain) that are copies of the same code; `kPauses` has
+  the addresses of each, `pause_probe` the one set of handlers. `g_paused` says which art is loaded.
   Our drawing uses guest RAM at `0xE0000`, which was zero in every save state looked at.
 - `host/port_settings.hpp` (patch 0006) is the only way from the menu to a setting. The game
   thread asks, and the window thread applies it (`port_apply` in `window.cpp`) and writes
@@ -41,7 +43,7 @@ handoff; keep it under two pages. Open work is in beads (`bd ready`), not here.
 | Goal | Status | Next gap |
 |---|---|---|
 | G1 60 fps | Auto, 1x and 2x hold 59.9 to 60.3 fps in the first brawl (RTX 4070 SUPER); 4x is 19 fps | `bouncer-boq`; game clock against a wall clock; a heavier scene |
-| G2 Settings menu | Partial: all 7 pages, rebinding, mouse, device prompts in Options; `devtest.py check` 25/25 | `bouncer-hs6.4`: Pause menu, glyph check per language |
+| G2 Settings menu | Partial: all 7 pages, rebinding, mouse, device prompts in Options and Pause; `devtest.py check` 30/30 | `bouncer-hs6.4`: Japanese menus (device prompts, glyph check) |
 | G3 Launcher | Partial | setup progress in the launcher; spaces and accents in paths |
 | G4 Playtest-ready | Partial: save, quit, load and play on works by script; no person has played it | `bouncer-c3t` |
 | G5 GitHub-ready | Partial: a private path in old history | `bouncer-dd3` (owner) |
@@ -85,6 +87,9 @@ handoff; keep it under two pages. Open work is in beads (`bd ready`), not here.
 - `python tools/devtest.py shot <name> "<frames>" <frame:button> ...` gives a picture sheet.
   `--boot` starts at power-on. Example, the Graphics page: `shot graphics "280"
   10:down 40:down 90:cross 205:down 220:cross`.
+  `--fight` starts in the first fight (`start` opens the Pause menu); `--fight2` and `--fight3` force
+  the other two Pause menus: `shot p "100" --fight 20:start 50:down 65:cross`.
+- The fight checks need `work/g1_brawl.state`, which is ignored and only on this computer.
 - `python tools/devtest.py window` is a visible window for a person. Ask the owner first.
 - After changing `probes.txt`: copy it to `ps2-native-recomp/games/bouncer/`, then run
   `bash scripts/port.sh bouncer games/bouncer/disc.iso --native-only --no-explore` in the
@@ -107,6 +112,10 @@ handoff; keep it under two pages. Open work is in beads (`bd ready`), not here.
 - Hover cannot be tested with posted window messages: the player's pointer is elsewhere, so
   Windows takes each move back at once. Hence the `mouse` step of `PS2_PAD_SCRIPT`.
 - `--frames-dir` also writes every 60th frame: pick pictures by name, not by order.
+- A click posted at (0, 0) is above the window and stalls the game for over a second. It looked like
+  a slow Pause page; it was the test. `Window.click` now stays inside.
+- The presses in `tools/bench.py` (`PRESS_STORY`) never leave the title on this build: START at 3200
+  is not taken. Press it at 3200 and 3420, as `TO_OPTIONS` does.
 - A patch made from `git archive` has CRLF changes in every line; use a clone.
 - `work/gameplay.state` loads to the title screen, not gameplay: every number from it was
   wrong. Headless speed is not a frame rate.
@@ -116,13 +125,14 @@ handoff; keep it under two pages. Open work is in beads (`bd ready`), not here.
 
 ## Next step
 
-`bouncer-hs6.4`, in this order:
-1. The Pause menu entry. `OPTIONS_MENU_RE.md` section 7 has the research and section 12 the
-   plan (fewer hooks than section 7 proposes). None of those hooks has been run. Start from
-   `work/g1_brawl.state` (START at 28620). Add a check that opens our page from the pause,
-   changes a row and resumes, in a window run too (Esc opens the pause and must not close it
-   again in the same press). Then the other two kinds of pause menu.
-2. The glyph check for every language (the unit test covers the English font only).
+`bouncer-hs6.4`. The Pause menu entry is done (212d3b1): tile, all pages, changes, resume and pause
+again in all three menus by pad, and in the fight menu by keys and mouse in a window. Left, in this order:
+1. The glyph check in Japanese menus, the only other language (`OPTIONS_MENU_RE.md` section 13). Our
+   Options tile draws right there. Look at our pages and at the Pause menu, then fix the device
+   prompts as section 13 proposes, and add a check.
+2. Menus 2 and 3 were only forced (the kind changed in a copy of the fight state). See them where the
+   game uses them: `work/re/story.py` plays from power-on with Cross and writes
+   `build/devtest/shots/story.png`; press START in a scene. File a bead if none is reachable by script.
+3. Close the bead with its evidence, and show the owner pictures of the pages in Options and Pause.
 
-Show the owner screenshots of the pages. Their ear and hands are still needed for sound and
-feel (`devtest.py window`); don't wait for it.
+Their ear and hands are still needed for sound and feel (`devtest.py window`); don't wait for it.
