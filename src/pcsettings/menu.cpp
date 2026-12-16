@@ -1,5 +1,7 @@
 #include "menu.hpp"
 
+#include <algorithm>
+
 namespace pcs {
 namespace {
 
@@ -7,61 +9,146 @@ using namespace port_settings;
 
 constexpr Row kRoot[] = {
     {Kind::page, "Display", kCount, Page::display},
-    {Kind::page, "Graphics"},
-    {Kind::page, "Performance"},
-    {Kind::page, "Audio"},
-    {Kind::page, "Controls"},
+    {Kind::page, "Graphics", kCount, Page::graphics},
+    {Kind::page, "Performance", kCount, Page::performance},
+    {Kind::page, "Audio", kCount, Page::audio},
+    {Kind::page, "Controls", kCount, Page::controls},
     {Kind::page, "Buttons and Keys"},
-    {Kind::page, "System"},
+    {Kind::page, "System", kCount, Page::system},
     {Kind::back, "EXIT"},
 };
 constexpr Row kDisplay[] = {
     {Kind::value, "Full Screen", kFullscreen},
-    {Kind::value, "Resolution", kResolution},
-    {Kind::value, "Upscaler", kUpscaler},
-    {Kind::value, "Picture Look", kLook},
+    {Kind::value, "Window Size", kWindowSize},
+    {Kind::value, "VSync", kVsync},
     {Kind::value, "Overscan Crop", kOverscan},
     {Kind::defaults, "DEFAULT"},
     {Kind::back, "BACK"},
 };
-constexpr PageInfo kPages[] = {{"PC SETTINGS", kRoot}, {"DISPLAY", kDisplay}};
+constexpr Row kGraphics[] = {
+    {Kind::value, "Resolution", kResolution},
+    {Kind::value, "Upscaler", kUpscaler},
+    {Kind::value, "Picture Look", kLook},
+    {Kind::value, "Text and Menus", kSharp2d},
+    {Kind::defaults, "DEFAULT"},
+    {Kind::back, "BACK"},
+};
+constexpr Row kPerformance[] = {
+    {Kind::value, "Show Frame Rate", kShowFps},
+    {Kind::value, "Graphics API", kGraphicsApi},
+    {Kind::defaults, "DEFAULT"},
+    {Kind::back, "BACK"},
+};
+constexpr Row kAudio[] = {
+    {Kind::value, "Volume", kVolume},
+    {Kind::value, "Mute in Background", kMuteInBackground},
+    {Kind::defaults, "DEFAULT"},
+    {Kind::back, "BACK"},
+};
+constexpr Row kControls[] = {
+    {Kind::header, "CONTROLLER"},
+    {Kind::value, "Vibration", kRumble},
+    {Kind::value, "Stick Dead Zone", kStickDeadzone},
+    {Kind::header, "MOUSE"},
+    {Kind::value, "Mouse Moves", kMouseStick},
+    {Kind::value, "Mouse Speed", kMouseSpeed},
+    {Kind::value, "Mouse Direction", kMouseInvert},
+    {Kind::defaults, "DEFAULT"},
+    {Kind::back, "BACK"},
+};
+constexpr Row kSystem[] = {
+    {Kind::reset_all, "Reset All Settings"},
+    {Kind::quit, "Quit the Game"},
+    {Kind::back, "BACK"},
+};
+constexpr PageInfo kPages[] = {{"PC SETTINGS", kRoot}, {"DISPLAY", kDisplay}, {"GRAPHICS", kGraphics}, {"PERFORMANCE", kPerformance},
+                               {"AUDIO", kAudio}, {"CONTROLS", kControls}, {"SYSTEM", kSystem}};
+static_assert(std::size(kPages) == static_cast<std::size_t>(Page::count));
 
-// in the order of the numbers in port_settings.hpp
 constexpr const char *kOnOff[] = {"Off", "On"};
 constexpr const char *kScales[] = {"Auto", "1x", "2x", "3x", "4x"};
 constexpr const char *kUpscalers[] = {"Off", "Auto", "Spatial (FSR-style)", "Sharp (cubic)"};
 constexpr const char *kLooks[] = {"Crisp", "Crisp + smooth edges", "Soft", "Soft + smooth edges", "Sharp", "Sharp + smooth edges"};
 constexpr const char *kCrops[] = {"Off", "3%", "5%", "7%", "10%"};
-constexpr Value kValues[kCount] = {{kOnOff, 0}, {kScales, 0}, {kUpscalers, 1}, {kLooks, 5}, {kCrops, 0}};
+constexpr const char *kSizes[] = {"Custom", "480p", "720p", "960p", "1080p", "1200p", "1440p", "2160p"};
+constexpr const char *kVsyncs[] = {"Off", "On", "Fast (no tearing)"};
+constexpr const char *kFilters[] = {"Soft", "Sharp", "Sharpest"};
+constexpr const char *kApis[] = {"Automatic", "Direct3D 12", "Vulkan"};
+constexpr const char *kSticks[] = {"Nothing", "Left Stick", "Right Stick"};
+constexpr const char *kInverts[] = {"Normal", "Left and right reversed", "Up and down reversed", "Both reversed"};
+static_assert(std::size(kSizes) == std::size(kWindowHeights) + 1);
+
+// in the order of the numbers in port_settings.hpp
+constexpr Value kValues[] = {
+    {kOnOff, 0}, {kScales, 0}, {kUpscalers, 1}, {kLooks, 5}, {kCrops, 0}, {kSizes, 2}, {kVsyncs, 2}, {kFilters, 1}, {kApis, 0}, {kOnOff, 0},
+    {{}, 100, 0, 100, 5},   // volume
+    {kOnOff, 0},
+    {{}, 100, 0, 100, 10},  // vibration
+    {{}, 0, 0, 50, 5},      // dead zone
+    {kSticks, 0},
+    {{}, 100, 10, 300, 10},  // mouse speed
+    {kInverts, 0},
+};
+static_assert(std::size(kValues) == kCount);
 
 }  // namespace
 
 const PageInfo &page_info(Page page) { return kPages[static_cast<int>(page)]; }
 const Value &value_info(Setting setting) { return kValues[setting]; }
-bool enabled(const Row &row) { return row.kind != Kind::page || row.page != Page::none; }
+bool is_button(const Row &row) { return row.kind == Kind::defaults || row.kind == Kind::back; }
+bool enabled(const Row &row) {
+    return row.kind == Kind::value ? !unavailable(row.setting) : row.kind != Kind::page || row.page != Page::none;
+}
+
+const char *Menu::line() const {
+    if (notice_frames > 0) return notice;
+    if (row().kind != Kind::value) return "";
+    if (const char *why = unavailable(row().setting)) return why;
+    return restart_pending(row().setting) ? "Used when the game starts the next time" : "";
+}
 
 void Menu::say(const char *text) {
     notice = text;
     notice_frames = 150;
 }
 
-void Menu::enter(Page next, int row) {
+void Menu::enter(Page next, int at) {
     page = next;
-    cursor = row;
+    cursor = at;
+    top = 0;
     notice_frames = 0;
+    if (row().kind == Kind::header) ++cursor;
 }
 
 void Menu::move(int step) {
-    const int count = static_cast<int>(page_info(page).rows.size());
-    cursor = (cursor + step + count) % count;
+    const auto rows = page_info(page).rows;
+    const int count = static_cast<int>(rows.size());
+    do cursor = (cursor + step + count) % count;
+    while (rows[cursor].kind == Kind::header);
+    if (!is_button(rows[cursor])) {
+        // a section's name comes into view with its first row
+        const int first = cursor > 0 && rows[cursor - 1].kind == Kind::header ? cursor - 1 : cursor;
+        top = std::clamp(top, cursor - kShown + 1, first);
+    }
     notice_frames = 0;
     sound = Sound::move;
 }
 
 void Menu::change(int step) {
-    const Setting setting = page_info(page).rows[cursor].setting;
-    const int count = static_cast<int>(value_info(setting).names.size());
-    set(setting, (get(setting) + step + count) % count);
+    const Setting setting = row().setting;
+    if (const char *why = unavailable(setting)) return say(why);
+    const Value &v = value_info(setting);
+    const int now = get(setting);
+    int to = now;
+    if (v.names.empty()) {
+        to = std::clamp(now + step * v.step, v.low, v.high);
+    } else {
+        const int count = static_cast<int>(v.names.size());
+        do to = (to + step + count) % count;
+        while (to != now && !allowed(setting, to));
+    }
+    if (to == now) return;
+    set(setting, to);
     sound = Sound::move;
 }
 
@@ -78,34 +165,56 @@ void Menu::leave() {
 }
 
 void Menu::act(Action action) {
+    const bool again = armed;
+    armed = false;
     const auto rows = page_info(page).rows;
-    const Row &row = rows[cursor];
     switch (action) {
     case Action::up: move(-1); return;
     case Action::down: move(1); return;
     case Action::left:
     case Action::right: {
         const int step = action == Action::left ? -1 : 1;
-        if (row.kind == Kind::value) change(step);
+        if (row().kind == Kind::value) change(step);
         // DEFAULT and BACK sit side by side
-        else if (row.kind == Kind::defaults && step > 0) move(1);
-        else if (row.kind == Kind::back && step < 0 && rows[cursor - 1].kind == Kind::defaults) move(-1);
+        else if (row().kind == Kind::defaults && step > 0) move(1);
+        else if (row().kind == Kind::back && step < 0 && rows[cursor - 1].kind == Kind::defaults) move(-1);
         return;
     }
     case Action::back: leave(); return;
     case Action::confirm: break;
     }
-    switch (row.kind) {
-    case Kind::value: change(1); return;
+    switch (row().kind) {
+    case Kind::header: return;
+    case Kind::value:
+        if (!value_info(row().setting).names.empty()) change(1);  // (a slider moves with left and right)
+        return;
     case Kind::back: leave(); return;
     case Kind::page:
-        if (!enabled(row)) return say("Not available yet");
-        enter(row.page, 0);
+        if (!enabled(row())) return say("Not available yet");
+        enter(row().page, 0);
         break;
     case Kind::defaults:
         for (const Row &r : rows)
             if (r.kind == Kind::value) set(r.setting, value_info(r.setting).standard);
         say("Default settings restored");
+        break;
+    case Kind::reset_all:
+        if (again) {
+            for (int i = 0; i < kCount; ++i) set(static_cast<Setting>(i), kValues[i].standard);
+            say("All PC settings are back to their defaults");
+        } else {
+            armed = true;
+            say("Press again to reset every page");
+        }
+        break;
+    case Kind::quit:
+        if (again) {
+            say("The game closes");
+            quit();
+        } else {
+            armed = true;
+            say("Press again to quit. Progress since the last save is lost.");
+        }
         break;
     }
     sound = Sound::confirm;

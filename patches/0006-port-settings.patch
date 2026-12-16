@@ -1,8 +1,8 @@
 diff --git a/host/keymap.cpp b/host/keymap.cpp
-index 18dc6eb..054b8a4 100644
+index 18dc6eb..101067e 100644
 --- a/host/keymap.cpp
 +++ b/host/keymap.cpp
-@@ -194,6 +194,14 @@ const char *sharp_2d_word(int sharp) {
+@@ -194,12 +194,44 @@ const char *sharp_2d_word(int sharp) {
  
  std::string with_sharp_2d(const std::string &file_text, int sharp) { return with_line(file_text, "sharp2d", std::string("sharp_2d = ") + sharp_2d_word(sharp)); }
  
@@ -14,10 +14,40 @@ index 18dc6eb..054b8a4 100644
 +    return with_line(file_text, "fullscreen", std::string("fullscreen = ") + (on ? "on" : "off"));
 +}
 +
++const OptionInfo kOptions[OptionCount] = {
++    {"window_height", 0, 8640, 0, "Height of the window in pixels when the game starts; the width follows from the picture's shape. 0 is the usual size."},
++    {"vsync", 0, 2, 2, "0 off (the picture may tear), 1 on (waits for the screen), 2 fast (no tearing and no waiting, where the graphics driver offers it)."},
++    {"graphics_api", 0, 2, 0, "0 automatic, 1 Direct3D 12, 2 Vulkan. Used when the game starts. PS2_GPU_BACKEND wins over this line."},
++    {"show_fps", 0, 1, 0, "1 shows the frame rate at the top of the picture."},
++    {"volume", 0, 100, 100, "The game's volume in percent."},
++    {"mute_in_background", 0, 1, 0, "1 mutes the game while another window is in front."},
++    {"rumble", 0, 100, 100, "How strongly the controller shakes, in percent of what the game asks for."},
++    {"stick_deadzone", 0, 50, 0, "How far (percent) a controller's stick must move before the game sees it: raise it when a stick drifts."},
++};
++
++std::string with_option(const std::string &file_text, int option, int value) {
++    return with_line(file_text, squash(kOptions[option].name), std::string(kOptions[option].name) + " = " + std::to_string(value));
++}
++
++std::string with_mouse(const std::string &file_text, const Config &c) {
++    static const char *const kStick[] = {"off", "left", "right"}, *const kInvert[] = {"off", "x", "y", "both"};
++    char speed[32];
++    std::snprintf(speed, sizeof speed, "mouse_speed = %g", c.mouse_speed);
++    return with_line(with_line(with_line(file_text, "mousestick", std::string("mouse_stick = ") + kStick[c.mouse_stick]), "mousespeed", speed), "mouseinvert",
++                     std::string("mouse_invert = ") + kInvert[c.mouse_invert]);
++}
++
  bool is_reserved(int input) {
      return input == SDL_SCANCODE_F1 || input == SDL_SCANCODE_F2 || input == SDL_SCANCODE_F5 || input == SDL_SCANCODE_F8 || input == SDL_SCANCODE_F9 || input == SDL_SCANCODE_F11;
  }
-@@ -316,6 +324,22 @@ void parse(const std::string &text, Config &config, std::vector<std::string> &pr
+ 
+ Config defaults() {
+     Config c;
++    for (int i = 0; i < OptionCount; ++i) c.options[i] = kOptions[i].standard;
+     const auto set = [&](Action a, std::vector<int> inputs) { c.inputs[a] = std::move(inputs); };
+     set(DpadUp, {SDL_SCANCODE_UP}), set(DpadDown, {SDL_SCANCODE_DOWN}), set(DpadLeft, {SDL_SCANCODE_LEFT}), set(DpadRight, {SDL_SCANCODE_RIGHT});
+     set(LeftUp, {SDL_SCANCODE_W}), set(LeftDown, {SDL_SCANCODE_S}), set(LeftLeft, {SDL_SCANCODE_A}), set(LeftRight, {SDL_SCANCODE_D});
+@@ -316,6 +348,31 @@ void parse(const std::string &text, Config &config, std::vector<std::string> &pr
              else bad("scale is auto, 1, 2, 3 or 4, ignored");
              continue;
          }
@@ -37,10 +67,19 @@ index 18dc6eb..054b8a4 100644
 +            else bad("fullscreen is on or off, ignored");
 +            continue;
 +        }
++        if (const auto option = std::find_if(std::begin(kOptions), std::end(kOptions), [&](const OptionInfo &o) { return squash(o.name) == name; });
++            option != std::end(kOptions)) {
++            char *tail = nullptr;
++            const long v = std::strtol(value.c_str(), &tail, 10);
++            if (value.empty() || *tail || v < option->low || v > option->high)
++                bad(std::string(option->name) + " is a whole number from " + std::to_string(option->low) + " to " + std::to_string(option->high) + ", ignored");
++            else config.options[option - kOptions] = static_cast<int>(v);
++            continue;
++        }
          if (name == "sharp2d") {
              const std::string v = squash(value);
              int found = -1;
-@@ -425,6 +449,10 @@ std::string default_file_text() {
+@@ -425,6 +482,10 @@ std::string default_file_text() {
          "# style pass (also accepted as fsr1); sharp is the cubic Catmull-Rom + adaptive sharpening pass. PS2_UPSCALER wins over this\n"
          "# line for a run.\n"
          "upscaler = " + std::string(upscaler_word(kDefaultUpscaler)) + "\n"
@@ -51,20 +90,45 @@ index 18dc6eb..054b8a4 100644
          "\n# The inner resolution: auto, or 1, 2, 3 or 4 times the console's (sharper, and more work for the graphics chip). Auto starts\n"
          "# at 2x and steps down to 1x only when 20 of the last 30 frames miss 60 frames a second (fixed 3x/4x stay explicit). Used\n"
          "# when the game starts; the quick menu (F1) writes it here. PS2_SCALE, when it is set, wins over this line (integer, or auto).\n"
+@@ -438,6 +499,7 @@ std::string default_file_text() {
+         "# itself. Used when the game starts. PS2_PACE, when it is set, wins over this line. When the log's last [pace] line says the game\n"
+         "# copies its pictures into one buffer, write 'copy' after the number (pace = 30 copy).\n"
+         "# pace = 30\n";
++    for (const OptionInfo &o : kOptions) t += std::string("\n# ") + o.comment + "\n" + o.name + " = " + std::to_string(o.standard) + "\n";
+     return t;
+ }
+ 
 diff --git a/host/keymap.hpp b/host/keymap.hpp
-index 68531d6..0bc8369 100644
+index 68531d6..048b9cf 100644
 --- a/host/keymap.hpp
 +++ b/host/keymap.hpp
-@@ -37,6 +37,8 @@ struct Config {
+@@ -27,6 +27,15 @@ enum Action {
+ constexpr int kMouseLeft = 1000, kMouseMiddle = 1001, kMouseRight = 1002, kMouseX1 = 1003, kMouseX2 = 1004;
+ constexpr int kWheelUp = 1010, kWheelDown = 1011;
+ 
++// More settings of the window, each a whole number on a line of its own in keys.ini (a port's own menu changes them: port_settings.hpp)
++enum Option { WindowHeight, VSync, GraphicsApi, ShowFps, Volume, MuteInBackground, Rumble, StickDeadzone, OptionCount };
++struct OptionInfo {
++    const char *name;
++    int low, high, standard;
++    const char *comment;  // above its line in a new keys.ini
++};
++extern const OptionInfo kOptions[OptionCount];
++
+ struct Config {
+     std::vector<int> inputs[ActionCount];
+     int mouse_stick = 0;       // 0 the mouse moves no stick, 1 it pushes the left stick, 2 the right stick
+@@ -37,6 +46,9 @@ struct Config {
      int upscaler = 1;          // output upscaling pass: 0 off (use look), 1 auto, 2 spatial (Lanczos + RCAS), 3 sharp (cubic); default auto
      int scale = 0;             // the inner resolution used at the next start: 0 auto (step down to hold 60 fps), 1 to 4 fixed; default auto
      int sharp_2d = -1;         // how upscaled 2D art is filtered (0 soft, 1 sharp, 2 sharpest) at the next start, -1 when the file has no line
 +    int overscan = 0;          // how much of the picture's border is cut off: 0 none, 1 to 4 = 3, 5, 7, 10 percent
 +    bool fullscreen = false;   // start in full screen (also without --fullscreen)
++    int options[OptionCount] = {};  // see Option; defaults() fills them in
      std::string pace;          // the picture pace ('30', '60', 'off', ...; ps2/pace.hpp) used at the next start, "" when the file has no 'pace' line
  };
  
-@@ -61,6 +63,10 @@ std::string with_scale(const std::string &file_text, int scale);
+@@ -61,6 +73,12 @@ std::string with_scale(const std::string &file_text, int scale);
  // the same for the 'sharp_2d' line (the quick menu's 2D art filter, used when the game starts the next time)
  std::string with_sharp_2d(const std::string &file_text, int sharp);
  const char *sharp_2d_word(int sharp);  // "soft", "sharp", "sharpest"
@@ -72,15 +136,17 @@ index 68531d6..0bc8369 100644
 +constexpr int kOverscanCount = 5;
 +std::string with_overscan(const std::string &file_text, int overscan);
 +std::string with_fullscreen(const std::string &file_text, bool on);
++std::string with_option(const std::string &file_text, int option, int value);
++std::string with_mouse(const std::string &file_text, const Config &config);  // the mouse_stick, mouse_speed and mouse_invert lines
  
  const char *action_name(int action);  // the word used in keys.ini
  
 diff --git a/host/port_settings.hpp b/host/port_settings.hpp
 new file mode 100644
-index 0000000..fc75ede
+index 0000000..c02aa4b
 --- /dev/null
 +++ b/host/port_settings.hpp
-@@ -0,0 +1,19 @@
+@@ -0,0 +1,36 @@
 +#pragma once
 +
 +// The window's settings for a port's own menu (the sources in PS2_PORT_SOURCES). Any thread may call these: the window's thread applies
@@ -88,20 +154,55 @@ index 0000000..fc75ede
 +namespace port_settings {
 +
 +enum Setting {
-+    kFullscreen,  // 0 off, 1 on
-+    kResolution,  // 0 auto, 1 to 4 times the console's
-+    kUpscaler,    // keymap::upscaler_name
-+    kLook,        // keymap::look_name
-+    kOverscan,    // keymap::kOverscanPercent
++    kFullscreen,        // 0 off, 1 on
++    kResolution,        // 0 auto, 1 to 4 times the console's
++    kUpscaler,          // keymap::upscaler_name
++    kLook,              // keymap::look_name
++    kOverscan,          // keymap::kOverscanPercent
++    kWindowSize,        // 0 another size, else kWindowHeights[value - 1]
++    kVsync,             // 0 off, 1 on, 2 fast
++    kSharp2d,           // keymap::sharp_2d_word
++    kGraphicsApi,       // 0 automatic, 1 Direct3D 12, 2 Vulkan
++    kShowFps,           // 0 off, 1 on
++    kVolume,            // percent
++    kMuteInBackground,  // 0 off, 1 on
++    kRumble,            // percent
++    kStickDeadzone,     // percent
++    kMouseStick,        // 0 the mouse moves no stick, 1 left, 2 right
++    kMouseSpeed,        // percent
++    kMouseInvert,       // 0 none, 1 left-right, 2 up-down, 3 both
 +    kCount
 +};
++constexpr int kWindowHeights[] = {480, 720, 960, 1080, 1200, 1440, 2160};
 +
 +int get(Setting s);
 +void set(Setting s, int value);
++bool allowed(Setting s, int value);    // false: this PC cannot have the value now (a window larger than the screen)
++const char *unavailable(Setting s);    // why the setting does nothing now, else nullptr
++bool restart_pending(Setting s);       // the value is saved, and used when the game starts the next time
++void quit();                           // writes the memory card and ends the game
 +
 +}  // namespace port_settings
+diff --git a/host/stick_map.hpp b/host/stick_map.hpp
+index 050d756..eda46e1 100644
+--- a/host/stick_map.hpp
++++ b/host/stick_map.hpp
+@@ -16,9 +16,11 @@ namespace stick_map {
+ // on a full push) then never sees a full push on a diagonal. So the push is stretched from the circle to the square: the same
+ // direction, and the longer of the two axes takes the length of the whole push. A push along one axis is not changed, and a push
+ // that is already in a corner stays there.
+-inline void to_bytes(int vx, int vy, std::uint8_t &x, std::uint8_t &y) {
++// `deadzone` (0 to 0.9 of the way): a push shorter than this is none, and the rest of the way still reaches from the middle to the edge.
++inline void to_bytes(int vx, int vy, std::uint8_t &x, std::uint8_t &y, double deadzone = 0.0) {
+     const int m = std::max(std::abs(vx), std::abs(vy));
+-    const double scale = m ? std::min(std::hypot(static_cast<double>(vx), static_cast<double>(vy)), 32768.0) / m : 1.0;
++    const double push = std::min(std::hypot(static_cast<double>(vx), static_cast<double>(vy)), 32768.0), dead = deadzone * 32768.0;
++    const double scale = m ? std::max(push - dead, 0.0) / (1.0 - deadzone) / m : 1.0;
+     const auto byte = [scale](int v) {
+         const long s = std::clamp(std::lround(v * scale), -32768L, 32767L);
+         return static_cast<std::uint8_t>((s + 32768) >> 8);
 diff --git a/host/window.cpp b/host/window.cpp
-index 93c4204..498b509 100644
+index 93c4204..5c4c5d3 100644
 --- a/host/window.cpp
 +++ b/host/window.cpp
 @@ -47,6 +47,7 @@
@@ -122,15 +223,61 @@ index 93c4204..498b509 100644
  
  void apply_video_options() {
      ps2::set_video_options(static_cast<std::uint32_t>(g_look) | (static_cast<std::uint32_t>(std::clamp(g_upscaler, 0, keymap::kUpscalerCount - 1)) << 3) |
-@@ -543,6 +543,7 @@ void load_keys() {
+@@ -176,6 +176,7 @@ bool g_sharp_locked = false;
+ bool g_note_wanted = false;  // a save or load was asked by the menu: the next message about it is shown over the picture
+ std::string g_note_text;  // not empty while the note is up
+ Uint32 g_note_until = 0;
++bool g_note_is_fps = false;  // the note is the frame rate (show_fps)
+ bool g_overlay_on = false;  // g_menu_picture is laid over the game's picture (the menu, or the note)
+ std::uint64_t g_script_extra = 0;  // the pad script's clock goes on while the menu is open (the game's frames stand still)
+ 
+@@ -257,7 +258,7 @@ bool attach_gpu() {
+ // or the mouse already pushed (not 0x80) is left alone; the keyboard's own diagonal is shorter on purpose (push_stick).
+ void stick(SDL_GameController *pad, SDL_GameControllerAxis ax, SDL_GameControllerAxis ay, std::uint8_t &x, std::uint8_t &y) {
+     std::uint8_t px, py;
+-    stick_map::to_bytes(SDL_GameControllerGetAxis(pad, ax), SDL_GameControllerGetAxis(pad, ay), px, py);
++    stick_map::to_bytes(SDL_GameControllerGetAxis(pad, ax), SDL_GameControllerGetAxis(pad, ay), px, py, g_keys.options[keymap::StickDeadzone] / 100.0);
+     if (x == 0x80) x = px;
+     if (y == 0x80) y = py;
+ }
+@@ -279,7 +280,8 @@ void rumble(int port) {
+     last_strong[port] = strong;
+     last_weak[port] = weak;
+     sent[port] = now;
+-    SDL_GameControllerRumble(pad, static_cast<Uint16>(strong * 65535.0), weak ? 0xFFFF : 0, strong > 0.0 || weak ? 200 : 0);
++    const double share = g_keys.options[keymap::Rumble] / 100.0;
++    SDL_GameControllerRumble(pad, static_cast<Uint16>(strong * share * 65535.0), static_cast<Uint16>(weak ? share * 65535.0 : 0.0), strong > 0.0 || weak ? 200 : 0);
+ }
+ 
+ const char *pad_kind(SDL_GameController *pad) {
+@@ -510,6 +512,16 @@ void apply_mouse_mode() {
+     g_mouse_vx = g_mouse_vy = 0.0;
+ }
+ 
++std::atomic<int> g_volume{100};  // percent, what the sound device plays now
++int g_started_api = 0;           // the graphics_api of this run
++
++// the options that are not read where they are used
++void apply_options() {
++    const bool away = g_window && !(SDL_GetWindowFlags(g_window) & SDL_WINDOW_INPUT_FOCUS);
++    g_volume = away && g_keys.options[keymap::MuteInBackground] ? 0 : g_keys.options[keymap::Volume];
++    ps2::set_vsync(g_keys.options[keymap::VSync]);
++}
++
+ void remember_keys_time() {
+     std::error_code error;
+     const auto t = std::filesystem::last_write_time(ps2::os::path(g_keys_path), error);
+@@ -543,7 +555,9 @@ void load_keys() {
      g_keys.look = g_look;
      if (!g_upscaler_forced) g_upscaler = std::clamp(config.upscaler, 0, keymap::kUpscalerCount - 1);
      g_keys.upscaler = g_upscaler;
 +    g_overscan = config.overscan;
      apply_video_options();
++    apply_options();
      remember_keys_time();
      std::fprintf(stderr, "[keys] %s: %s%zu problem%s; mouse stick %s\n", g_keys_path.c_str(), have ? "read, " : "defaults, ", problems.size(),
-@@ -901,7 +902,13 @@ void cycle_look(int step = 1) {
+                  problems.size() == 1 ? "" : "s", g_keys.mouse_stick == 0 ? "off" : g_keys.mouse_stick == 1 ? "left" : "right");
+@@ -901,7 +915,13 @@ void cycle_look(int step = 1) {
  
  void toggle_fullscreen() {
      const bool full = SDL_GetWindowFlags(g_window) & SDL_WINDOW_FULLSCREEN;
@@ -145,7 +292,7 @@ index 93c4204..498b509 100644
  }
  
  void window_pixels(int &w, int &h) {
-@@ -1151,8 +1158,10 @@ void menu_command(quickmenu::Command c, int step) {
+@@ -1151,8 +1171,10 @@ void menu_command(quickmenu::Command c, int step) {
          break;
      case Command::overscan: {
          static const char *const kCrop[] = {"off", "3%", "5%", "7%", "10%"};
@@ -157,39 +304,130 @@ index 93c4204..498b509 100644
          set_notice(std::string("Overscan crop: ") + kCrop[g_overscan]);
          std::fprintf(stderr, "[menu] overscan crop: %s\n", kCrop[g_overscan]);
          break;
-@@ -1182,6 +1191,31 @@ void menu_command(quickmenu::Command c, int step) {
+@@ -1182,6 +1204,106 @@ void menu_command(quickmenu::Command c, int step) {
      menu_paint();
  }
  
 +// The settings a port's own menu shows (port_settings.hpp). The value in force is published here; a wanted one waits for this thread,
 +// which changes it the way the quick menu does (so both menus and keys.ini agree).
-+std::atomic<int> g_port_value[port_settings::kCount] = {0, 0, keymap::kDefaultUpscaler, keymap::kDefaultLook, 0};
-+std::atomic<int> g_port_wanted[port_settings::kCount] = {-1, -1, -1, -1, -1};
++struct PortSettings {
++    std::atomic<int> value[port_settings::kCount], wanted[port_settings::kCount];
++    std::atomic<int> most_height{1 << 30};  // the tallest window that fits the screen
++    std::atomic<bool> quit{false};
++    PortSettings() {
++        const keymap::Config c = keymap::defaults();
++        const int standard[port_settings::kCount] = {0, 0, c.upscaler, keymap::kDefaultLook, 0, 2, c.options[keymap::VSync], 1, 0, 0, 100, 0, 100, c.options[keymap::StickDeadzone], 0, 100, 0};
++        for (int i = 0; i < port_settings::kCount; ++i) value[i] = standard[i], wanted[i] = -1;
++    }
++} g_port;
++
++// the setting's line in keys.ini is the option of the same meaning
++int port_option(int setting) {
++    switch (setting) {
++    case port_settings::kVsync: return keymap::VSync;
++    case port_settings::kGraphicsApi: return keymap::GraphicsApi;
++    case port_settings::kShowFps: return keymap::ShowFps;
++    case port_settings::kVolume: return keymap::Volume;
++    case port_settings::kMuteInBackground: return keymap::MuteInBackground;
++    case port_settings::kRumble: return keymap::Rumble;
++    case port_settings::kStickDeadzone: return keymap::StickDeadzone;
++    default: return -1;
++    }
++}
++
++int window_shape(int height) { return ps2::g_options.widescreen ? height * 16 / 9 : height * 4 / 3; }
++
++int port_current(int setting) {
++    if (const int option = port_option(setting); option >= 0) return g_keys.options[option];
++    switch (setting) {
++    case port_settings::kFullscreen: return SDL_GetWindowFlags(g_window) & SDL_WINDOW_FULLSCREEN ? 1 : 0;
++    case port_settings::kResolution: return g_scale_auto ? 0 : std::clamp(static_cast<int>(ps2::video_scale()), 1, 4);
++    case port_settings::kUpscaler: return g_upscaler;
++    case port_settings::kLook: return g_look;
++    case port_settings::kOverscan: return g_overscan;
++    case port_settings::kSharp2d: return g_sharp_next;
++    case port_settings::kMouseStick: return g_keys.mouse_stick;
++    case port_settings::kMouseSpeed: return static_cast<int>(std::lround(g_keys.mouse_speed * 100.0));
++    case port_settings::kMouseInvert: return g_keys.mouse_invert;
++    case port_settings::kWindowSize: {
++        int w = 0, h = 0;
++        SDL_GetWindowSize(g_window, &w, &h);
++        if (SDL_GetWindowFlags(g_window) & SDL_WINDOW_FULLSCREEN) h = g_keys.options[keymap::WindowHeight] ? g_keys.options[keymap::WindowHeight] : 720, w = window_shape(h);
++        for (int i = 0; i < static_cast<int>(std::size(port_settings::kWindowHeights)); ++i)
++            if (h == port_settings::kWindowHeights[i] && w == window_shape(h)) return i + 1;
++        return 0;
++    }
++    default: return 0;
++    }
++}
++
++void port_apply(int setting, int value) {
++    using quickmenu::Command;
++    static constexpr struct { int setting; Command command; } kCommands[] = {
++        {port_settings::kFullscreen, Command::fullscreen}, {port_settings::kResolution, Command::scale}, {port_settings::kUpscaler, Command::upscaler},
++        {port_settings::kLook, Command::look}, {port_settings::kOverscan, Command::overscan}, {port_settings::kSharp2d, Command::sharp_2d}};
++    for (const auto &c : kCommands)
++        if (c.setting == setting) return menu_command(c.command, value - port_current(setting));
++    int option = port_option(setting);
++    if (setting == port_settings::kWindowSize) {
++        if (value < 1 || value > static_cast<int>(std::size(port_settings::kWindowHeights))) return;
++        value = port_settings::kWindowHeights[value - 1];
++        SDL_SetWindowSize(g_window, window_shape(value), value);
++        SDL_SetWindowPosition(g_window, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED);
++        option = keymap::WindowHeight;
++    }
++    if (option >= 0) {
++        g_keys.options[option] = value = std::clamp(value, keymap::kOptions[option].low, keymap::kOptions[option].high);
++        rewrite_keys_file([=](const std::string &t) { return keymap::with_option(t, option, value); }, keymap::kOptions[option].name);
++        std::fprintf(stderr, "[menu] %s = %d\n", keymap::kOptions[option].name, value);
++        apply_options();
++        return;
++    }
++    if (setting == port_settings::kMouseStick) g_keys.mouse_stick = std::clamp(value, 0, 2), apply_mouse_mode();
++    if (setting == port_settings::kMouseSpeed) g_keys.mouse_speed = std::clamp(value, 10, 1000) / 100.0;
++    if (setting == port_settings::kMouseInvert) g_keys.mouse_invert = std::clamp(value, 0, 3);
++    rewrite_keys_file([](const std::string &t) { return keymap::with_mouse(t, g_keys); }, "mouse settings");
++    std::fprintf(stderr, "[menu] mouse: stick %d, speed %g, inverted %d\n", g_keys.mouse_stick, g_keys.mouse_speed, g_keys.mouse_invert);
++}
 +
 +void sync_port_settings() {
-+    using quickmenu::Command;
-+    static constexpr Command kCommand[port_settings::kCount] = {Command::fullscreen, Command::scale, Command::upscaler, Command::look, Command::overscan};
-+    const auto current = [](int i) {
-+        switch (i) {
-+        case port_settings::kFullscreen: return SDL_GetWindowFlags(g_window) & SDL_WINDOW_FULLSCREEN ? 1 : 0;
-+        case port_settings::kResolution: return g_scale_auto ? 0 : std::clamp(static_cast<int>(ps2::video_scale()), 1, 4);
-+        case port_settings::kUpscaler: return g_upscaler;
-+        case port_settings::kLook: return g_look;
-+        default: return g_overscan;
-+        }
-+    };
++    if (g_port.quit.exchange(false)) menu_command(quickmenu::Command::quit, 0);
++    SDL_Rect usable{};
++    int top = 0, bottom = 0;
++    if (SDL_GetDisplayUsableBounds(std::max(SDL_GetWindowDisplayIndex(g_window), 0), &usable) == 0) {
++        SDL_GetWindowBordersSize(g_window, &top, nullptr, &bottom, nullptr);
++        int height = usable.h - top - bottom;
++        while (height > 0 && window_shape(height) > usable.w) --height;
++        g_port.most_height = height;
++    }
 +    for (int i = 0; i < port_settings::kCount; ++i) {
-+        int wanted = g_port_wanted[i].load();
-+        if (wanted >= 0 && wanted != current(i)) menu_command(kCommand[i], wanted - current(i));
-+        g_port_value[i].store(current(i));
-+        if (wanted >= 0) g_port_wanted[i].compare_exchange_strong(wanted, -1);  // (a newer wish stays for the next time)
++        int wanted = g_port.wanted[i].load();
++        if (wanted >= 0 && wanted != port_current(i)) port_apply(i, wanted);
++        g_port.value[i].store(port_current(i));
++        if (wanted >= 0) g_port.wanted[i].compare_exchange_strong(wanted, -1);  // (a newer wish stays for the next time)
 +    }
 +}
 +
  bool is_help_key(SDL_Scancode k) {
      const std::vector<int> &keys = g_keys.inputs[keymap::Help];
      return std::find(keys.begin(), keys.end(), static_cast<int>(k)) != keys.end();
-@@ -1416,6 +1450,7 @@ void poll() {
+@@ -1318,6 +1440,7 @@ void show_notice() {
+             g_note_wanted = false;
+             if (!g_menu.is_open()) {
+                 g_note_text = n.text;
++                g_note_is_fps = false;
+                 g_note_until = SDL_GetTicks() + 2500;
+                 menu_paint(false);
+             }
+@@ -1397,6 +1520,7 @@ void poll() {
+                 reload_keys_if_changed();
+             }
+             apply_mouse_mode();
++            apply_options();
+         }
+         if (e.type == SDL_MOUSEMOTION && g_keys.mouse_stick) {
+             g_mouse_sum_x += e.motion.xrel;
+@@ -1416,6 +1540,7 @@ void poll() {
      const auto after_events = ps2::hitch::on() ? ps2::hitch::Clock::now() : ps2::hitch::Clock::time_point{};
      for (int port = 0; port < ps2::pad_count(); ++port) poll_port(port);
      show_notice();
@@ -197,20 +435,64 @@ index 93c4204..498b509 100644
      if (g_menu_redraw) menu_show_again();
      if (ps2::hitch::on() && ps2::hitch::ms_since(after_events) > ps2::hitch::threshold_ms() / 3)
          std::fprintf(stderr, "[hitch] reading the controllers and the notice took %.1f ms%s", ps2::hitch::ms_since(after_events), "\n");
-@@ -1927,6 +1962,12 @@ void finish_audio() {
+@@ -1605,6 +1730,12 @@ void show_speed() {
+                   (cpu - cpu_start) / seconds * 100.0, (gpu - gpu_start) / (seconds * 10.0), resident_mb(), queued, stretched);
+     g_speed_title = title;
+     refresh_title();
++    if (g_keys.options[keymap::ShowFps] && !g_menu.is_open() && (g_note_text.empty() || g_note_is_fps)) {
++        g_note_text = std::to_string(std::lround(static_cast<double>(frames) / seconds)) + " fps";
++        g_note_until = SDL_GetTicks() + 2000;
++        g_note_is_fps = true;
++        menu_paint(false);
++    }
+     start = now;
+     frames = 0;
+     cpu_start = cpu;
+@@ -1868,7 +1999,10 @@ void audio_callback(void *, Uint8 *stream, int length) {
+         ps2::crash::enter_thread(ps2::crash::Thread::Sound);
+     }
+     ps2::crash::test_poll(ps2::crash::Thread::Sound);
+-    g_pipe->render(reinterpret_cast<std::int16_t *>(stream), static_cast<std::size_t>(length) / 4, audio_seconds(), mix_beep);
++    auto *samples = reinterpret_cast<std::int16_t *>(stream);
++    g_pipe->render(samples, static_cast<std::size_t>(length) / 4, audio_seconds(), mix_beep);
++    if (const int volume = g_volume; volume != 100)
++        for (int i = 0; i < length / 2; ++i) samples[i] = static_cast<std::int16_t>(samples[i] * volume / 100);
+ }
+ 
+ void write_audio_dumps() {
+@@ -1927,6 +2061,22 @@ void finish_audio() {
  
  void poll_input() { poll(); }
  
 +int port_settings::get(Setting s) {
-+    const int wanted = g_port_wanted[s].load();
-+    return wanted >= 0 ? wanted : g_port_value[s].load();
++    const int wanted = g_port.wanted[s].load();
++    return wanted >= 0 ? wanted : g_port.value[s].load();
 +}
-+void port_settings::set(Setting s, int value) { g_port_wanted[s].store(value); }
++void port_settings::set(Setting s, int value) { g_port.wanted[s].store(value); }
++bool port_settings::allowed(Setting s, int value) { return s != kWindowSize || (value > 0 && kWindowHeights[value - 1] <= g_port.most_height); }
++const char *port_settings::unavailable(Setting s) {
++    if (s == kWindowSize && get(kFullscreen)) return "Not used in full screen";
++    if ((s == kMouseSpeed || s == kMouseInvert) && !get(kMouseStick)) return "Choose a stick for the mouse first";
++    return nullptr;
++}
++bool port_settings::restart_pending(Setting s) {
++    return (s == kSharp2d && get(s) != g_sharp_now) || (s == kGraphicsApi && get(s) != g_started_api);
++}
++void port_settings::quit() { g_port.quit = true; }
 +
  // Between open_window and run_window the runner loads what earlier runs compiled (the live vector programs and translated code windows,
  // main.cpp). That can take long: on one player's PC a single library of the cache took 11 s to load (a virus scanner most likely) and the
  // window took no message for about a minute. Windows marks such a window "not responding" after 5 s and ends the program when it is clicked
-@@ -2020,7 +2061,7 @@ bool open_window(bool fullscreen) {
+@@ -2010,6 +2160,8 @@ bool open_window(bool fullscreen) {
+         g_scale_next = g_scale_now;
+         ps2::set_video_scale(static_cast<std::uint32_t>(g_scale_now));
+     }
++    g_started_api = g_keys.options[keymap::GraphicsApi];
++    if (g_started_api && ps2::os::env("PS2_GPU_BACKEND").empty()) ps2::os::set_env("PS2_GPU_BACKEND", g_started_api == 1 ? "dx12" : "vulkan");
+     // The picture pace (ps2/pace.hpp): the 'pace' line of keys.ini, unless PS2_PACE is set. The runtime reads it at boot, after this.
+     if (!g_keys.pace.empty() && ps2::os::env("PS2_PACE").empty()) {
+         ps2::os::set_env("PS2_PACE", g_keys.pace);
+@@ -2020,13 +2172,17 @@ bool open_window(bool fullscreen) {
      if (!g_sharp_locked && g_keys.sharp_2d >= 0) ps2::os::set_env("PS2_SHARP_2D", std::to_string(g_keys.sharp_2d));
      g_sharp_now = ps2::os::env("PS2_SHARP_2D").empty() ? 1 : std::clamp(std::atoi(ps2::os::env("PS2_SHARP_2D").c_str()), 0, 2);
      g_sharp_next = g_sharp_locked ? g_sharp_now : (g_keys.sharp_2d >= 0 ? g_keys.sharp_2d : g_sharp_now);
@@ -219,3 +501,142 @@ index 93c4204..498b509 100644
  #ifdef __APPLE__
      if (!std::getenv("PS2_SDL_RENDERER")) flags |= SDL_WINDOW_METAL;
  #endif
+     g_game_title = ps2::os::env("PS2_WINDOW_TITLE");
+     const std::string initial_title = g_game_title.empty() ? g_speed_title : g_game_title + "   |   " + g_speed_title;
+     int window_w = ps2::g_options.widescreen ? 1280 : 960, window_h = 720;
++    if (const int height = g_keys.options[keymap::WindowHeight]; height >= 240) {
++        window_w = height * window_w / window_h;
++        window_h = height;
++    }
+     if (const std::string size = ps2::os::env("PS2_WINDOW_SIZE"); !size.empty()) {
+         int w = 0, h = 0;
+         char tail = 0;
+diff --git a/runtime/include/ps2/system.hpp b/runtime/include/ps2/system.hpp
+index a194b9f..9227587 100644
+--- a/runtime/include/ps2/system.hpp
++++ b/runtime/include/ps2/system.hpp
+@@ -161,6 +161,7 @@ struct WindowTarget {
+ // Lets the WebGPU renderer present straight to a window or canvas instead of handing frames back.
+ bool attach_window(const WindowTarget &target);
+ void resize_window(std::uint32_t width, std::uint32_t height);
++void set_vsync(int mode);  // the window's thread, before or after attach_window: 0 off, 1 on, 2 fast (no tearing, no waiting)
+ bool present_frame();
+ void init_graphics();
+ void start_render_thread();
+diff --git a/runtime/src/gs/gpu/gpu.cpp b/runtime/src/gs/gpu/gpu.cpp
+index 0b8c117..1e5d733 100644
+--- a/runtime/src/gs/gpu/gpu.cpp
++++ b/runtime/src/gs/gpu/gpu.cpp
+@@ -6244,6 +6244,17 @@ const char *present_mode_name(WGPUPresentMode mode) {
+     }
+ }
+ 
++int g_vsync = 2;                      // set_vsync
++std::uint32_t g_present_offered = 0;  // the surface's present modes, one bit each
++bool g_present_forced = false;        // PS2_PRESENT_MODE or PS2_NO_LIMIT chose the mode of this run
++
++void choose_present_mode() {
++    const auto offered = [](WGPUPresentMode mode) { return (g_present_offered >> mode & 1u) != 0; };
++    g_present_mode = WGPUPresentMode_Fifo;  // (every surface has it)
++    if (g_vsync != 1 && offered(WGPUPresentMode_Immediate)) g_present_mode = WGPUPresentMode_Immediate;
++    if (g_vsync == 2 && offered(WGPUPresentMode_Mailbox)) g_present_mode = WGPUPresentMode_Mailbox;
++}
++
+ bool attach_surface(const SurfaceTarget &target) {
+     if (g_mode != Mode::primary || !g_device) return false;
+     post::drain();
+@@ -6292,10 +6303,10 @@ bool attach_surface(const SurfaceTarget &target) {
+             g_surface_format = caps.formats[i];
+             break;
+         }
+-    g_present_mode = WGPUPresentMode_Fifo;
+-    for (const WGPUPresentMode wanted : {WGPUPresentMode_Immediate, WGPUPresentMode_Mailbox})
+-        for (std::size_t i = 0; i < caps.presentModeCount; ++i)
+-            if (caps.presentModes[i] == wanted) g_present_mode = wanted;
++    g_present_offered = 0;
++    for (std::size_t i = 0; i < caps.presentModeCount; ++i) g_present_offered |= 1u << caps.presentModes[i];
++    choose_present_mode();
++    const WGPUPresentMode chosen = g_present_mode;
+     // With the speed limit off (PS2_NO_LIMIT, a measuring run) on Direct3D 12, Mailbox makes the window thread wait for the screen's refresh
+     // when our window is in front; Immediate does not. Normal play keeps Mailbox. PS2_PRESENT_MODE below still wins.
+     if (g_dx12_compiler) {
+@@ -6314,6 +6325,7 @@ bool attach_surface(const SurfaceTarget &target) {
+         if (offered) g_present_mode = asked;
+         else std::fprintf(stderr, "[gpu] PS2_PRESENT_MODE=%s is not fifo, relaxed, mailbox or immediate, or this surface does not offer it: ignored\n", want.c_str());
+     }
++    g_present_forced = g_present_mode != chosen;
+     if (const int latency = std::atoi(os::env("PS2_FRAME_LATENCY").c_str()); latency >= 1 && latency <= 8) g_frame_latency = static_cast<std::uint32_t>(latency);
+     {
+         std::string offers;
+@@ -6416,6 +6428,16 @@ void resize_surface(std::uint32_t width, std::uint32_t height) {
+     configure_surface();
+ }
+ 
++void set_vsync(int mode) {
++    g_vsync = mode;
++    if (!g_surface || g_present_forced) return;
++    const WGPUPresentMode before = g_present_mode;
++    choose_present_mode();
++    if (g_present_mode == before) return;
++    configure_surface();
++    std::fprintf(stderr, "[gpu] presenting with %s\n", present_mode_name(g_present_mode));
++}
++
+ bool has_surface() { return g_surface != nullptr; }
+ 
+ // PS2_PRESENT_LOG=1: once a second, where the window thread spent its time handing pictures to the screen (milliseconds per picture).
+diff --git a/runtime/src/gs/gpu/gpu.hpp b/runtime/src/gs/gpu/gpu.hpp
+index 336b5b7..e3dfa4f 100644
+--- a/runtime/src/gs/gpu/gpu.hpp
++++ b/runtime/src/gs/gpu/gpu.hpp
+@@ -52,6 +52,7 @@ bool display(const DisplaySource &src, std::vector<std::uint32_t> &rgba, std::ui
+ bool display_async(const DisplaySource &src, std::vector<std::uint32_t> &rgba, std::uint32_t &width, std::uint32_t &height);
+ bool attach_surface(const SurfaceTarget &target);
+ void resize_surface(std::uint32_t width, std::uint32_t height);
++void set_vsync(int mode);
+ bool has_surface();
+ bool present(const DisplaySource &src);
+ std::uint32_t scale();
+diff --git a/runtime/src/gs/gs.cpp b/runtime/src/gs/gs.cpp
+index 9392958..84a776e 100644
+--- a/runtime/src/gs/gs.cpp
++++ b/runtime/src/gs/gs.cpp
+@@ -1905,6 +1905,14 @@ bool attach_window(int kind, void *display, std::uint64_t window, void *surface,
+ #endif
+ }
+ 
++void set_vsync(int mode) {
++#ifdef PS2_GPU
++    gpu::set_vsync(mode);
++#else
++    (void)mode;
++#endif
++}
++
+ void resize_window(std::uint32_t width, std::uint32_t height) {
+ #ifdef PS2_GPU
+     gpu::resize_surface(width, height);
+diff --git a/runtime/src/gs/gs.hpp b/runtime/src/gs/gs.hpp
+index b394800..5e1ee76 100644
+--- a/runtime/src/gs/gs.hpp
++++ b/runtime/src/gs/gs.hpp
+@@ -127,6 +127,7 @@ bool copy_frame(std::vector<std::uint32_t> &rgba, std::uint32_t &width, std::uin
+ bool copy_frame(const DisplayRegs &regs, std::vector<std::uint32_t> &rgba, std::uint32_t &width, std::uint32_t &height);
+ bool attach_window(int kind, void *display, std::uint64_t window, void *surface, const char *selector, std::uint32_t width, std::uint32_t height);
+ void resize_window(std::uint32_t width, std::uint32_t height);
++void set_vsync(int mode);
+ bool present();
+ bool present(const DisplayRegs &regs);
+ void start_thread();
+diff --git a/runtime/src/system.cpp b/runtime/src/system.cpp
+index 41bbb12..a5abd48 100644
+--- a/runtime/src/system.cpp
++++ b/runtime/src/system.cpp
+@@ -1309,6 +1309,7 @@ int run() {
+ bool display_frame(std::vector<std::uint32_t> &rgba, std::uint32_t &width, std::uint32_t &height) { return gs::display(rgba, width, height); }
+ bool attach_window(const WindowTarget &t) { return gs::attach_window(static_cast<int>(t.kind), t.display, t.window, t.surface, t.selector, t.width, t.height); }
+ void resize_window(std::uint32_t width, std::uint32_t height) { gs::resize_window(width, height); }
++void set_vsync(int mode) { gs::set_vsync(mode); }
+ bool present_frame() { return gs::present(); }
+ void read_switches() {
+     kernel::g_trace_irq = std::getenv("PS2_TRACE_INTC") != nullptr;  // PS2_TRACE_INTC=1: the interrupt trace

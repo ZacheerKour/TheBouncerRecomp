@@ -147,8 +147,9 @@ and [docs/FINDINGS.md](docs/FINDINGS.md). The main ones are:
 
 - PC Settings is reachable from the game's own Options screen (new
   `PC SETTINGS` tile in the lower-left of the Options page) and from the F1
-  overlay. The game draws the tile and the Display page; the other categories,
-  the pause menu entry, mouse and rebinding are not made yet.
+  overlay. The game draws the tile and the Display, Graphics, Performance,
+  Audio, Controls and System pages; Buttons and Keys, the pause menu entry and
+  the mouse are not made yet.
 - `Play.cmd` has not yet been verified on a clean clone in a path with spaces
   or accents, and the launcher itself has no setup/progress screen beyond the
   wrapper.

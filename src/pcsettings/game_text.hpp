@@ -5,13 +5,13 @@
 
 namespace pcs {
 
-// Characters below are in the order of the font's columns; '\0'-like gaps are marked with \x7f. \x01 and \x02 are the left and right
-// triangles. Returns false for a character the font does not have.
+// Characters below are in the order of the font's columns; '\0'-like gaps are marked with \x7f. \x01 to \x04 are the left, right,
+// up and down triangles. Returns false for a character the font does not have.
 inline bool glyph(char ch, int &row, int &column) {
     static const char *const kRows[] = {
         " 0123456789!#%&?",
         "\"'()*+,-./:;<=>@[]_|~",
-        "\x7f\x7f\x7f\x7f\x7f\x7f\x01\x02",
+        "\x7f\x7f\x7f\x7f\x03\x04\x01\x02",
         "ABCDEFGHIJKLMNOPQRSTU",
         "VW\x7fXYZ",
         "abcdefghijklmnopqrstu",

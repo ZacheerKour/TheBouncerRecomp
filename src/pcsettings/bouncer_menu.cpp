@@ -177,6 +177,41 @@ void read_pad() {
         if (pressed & a.button) return g_menu.act(a.action);
 }
 
+void draw_row(Painter &p, const pcs::Row &row, bool focus, float x, float y) {
+    const std::uint32_t colour = !pcs::enabled(row) ? kDark : focus ? kWhite : kNormal;
+    if (row.kind == pcs::Kind::header) return p.text(row.label, x, y + 8, 576, kExitGreen, kBold, 0, 0.9f, 1.0f);
+    const Box label{x, y, 240, 32}, value{x + 240, y, 336, 32}, whole{x, y, 576, 32};
+    if (row.kind != pcs::Kind::value) {
+        p.panel(whole);
+        if (!focus) p.shade(whole);
+        p.text(row.label, whole.x + 20, y + 6, 300, colour, kBold, 0, 0.9f, 1.0f);
+        if (focus) p.frame(whole, 3);
+        return;
+    }
+    const pcs::Value &info = pcs::value_info(row.setting);
+    const int now = port_settings::get(row.setting);
+    const float alpha = p.alpha;
+    char percent[16];
+    std::snprintf(percent, sizeof percent, "%d%%", now);
+    p.panel(label), p.panel(value);
+    if (!focus) p.shade(whole);
+    if (info.names.empty()) {  // a slider: the part it has not reached is darker
+        const float reached = value.w * static_cast<float>(now - info.low) / static_cast<float>(info.high - info.low);
+        if (reached < value.w) p.shade({value.x + reached, y, value.w - reached, 32});
+    }
+    p.text(row.label, label.x, y + 6, label.w, colour, kBold, kCentre, 0.9f, 1.0f);
+    if (!pcs::enabled(row)) p.alpha *= 0.4f;  // (the thin font has no dark colour)
+    p.text(info.names.empty() ? percent : info.names[now], value.x, y + 6, value.w, focus ? kThinFocus : kThinNormal, kThin, kCentre, 0.9f);
+    p.alpha = alpha;
+    if (focus) {
+        if (pcs::enabled(row)) {
+            p.text("\x01", value.x + 12, y + 6, 24, kThinFocus, kThin, 0, 0.9f);
+            p.text("\x02", value.x + value.w - 32, y + 6, 24, kThinFocus, kThin, 0, 0.9f);
+        }
+        p.frame(whole, 3);
+    }
+}
+
 void draw_page(Cpu &c, std::uint32_t self) {
     Painter p{c, self};
     const pcs::PageInfo &page = pcs::page_info(g_menu.page);
@@ -189,41 +224,25 @@ void draw_page(Cpu &c, std::uint32_t self) {
     p.text(page.title, slide, 36, 561, 0x19, kBold, kRightAligned, 1.0f, 1.0f);
     p.icon(0x1A, {564 + slide, 21, 54, 40}, kScreenIcon);
 
-    float y = 80;
-    for (int i = 0; i < static_cast<int>(page.rows.size()); ++i) {
+    const int count = static_cast<int>(page.rows.size());
+    for (int i = 0; i < count; ++i) {
         const pcs::Row &row = page.rows[i];
         const bool focus = i == g_menu.cursor;
-        if (row.kind == pcs::Kind::defaults || row.kind == pcs::Kind::back) {
+        if (pcs::is_button(row)) {
             const bool back = row.kind == pcs::Kind::back;
             const Box b{(back ? 416.0f : 32.0f) - slide, 384, 192, 48};
             p.button(b);
             if (!focus) p.shade(b);
             p.text(row.label, b.x, 397, b.w, back ? (focus ? kGreen : kExitGreen) : (focus ? kWhite : kNormal), kBold, kCentre, 1.0f, 1.0f);
             if (focus) p.frame(b, 4);
-            continue;
+        } else if (i >= g_menu.top && i < g_menu.top + pcs::Menu::kShown) {
+            draw_row(p, row, focus, 32 - slide, 80.0f + 36.0f * static_cast<float>(i - g_menu.top));
         }
-        const bool on = pcs::enabled(row);
-        const Box label{32 - slide, y, 192, 32}, value{224 - slide, y, 384, 32}, whole{32 - slide, y, 576, 32};
-        const std::uint32_t colour = !on ? kDark : focus ? kWhite : kNormal;
-        if (row.kind == pcs::Kind::page) {
-            p.panel(whole);
-            if (!focus) p.shade(whole);
-            p.text(row.label, whole.x + 20, y + 6, 300, colour, kBold, 0, 0.9f, 1.0f);
-        } else {
-            const auto &names = pcs::value_info(row.setting).names;
-            p.panel(label), p.panel(value);
-            if (!focus) p.shade(whole);
-            p.text(row.label, label.x, y + 6, label.w, colour, kBold, kCentre, 0.9f, 1.0f);
-            p.text(names[port_settings::get(row.setting)], value.x, y + 6, value.w, focus ? kThinFocus : kThinNormal, kThin, kCentre, 0.9f);
-            if (focus) {
-                p.text("\x01", value.x + 12, y + 6, 24, kThinFocus, kThin, 0, 0.9f);
-                p.text("\x02", value.x + value.w - 32, y + 6, 24, kThinFocus, kThin, 0, 0.9f);
-            }
-        }
-        if (focus) p.frame(whole, 3);
-        y += 36;
     }
-    if (g_menu.notice_frames > 0) p.text(g_menu.notice, 32, 354, 576, kThinFocus, kThin, kCentre, 0.8f);
+    // there is more above or below
+    if (g_menu.top > 0) p.text("\x03", 614 - slide, 84, 24, kThinFocus, kThin, 0, 0.8f);
+    if (const int last = g_menu.top + pcs::Menu::kShown; last < count && !pcs::is_button(page.rows[last])) p.text("\x04", 614 - slide, 304, 24, kThinFocus, kThin, 0, 0.8f);
+    if (const char *line = g_menu.line(); *line) p.text(line, 32, 346, 576, kThinFocus, kThin, kCentre, 0.8f);
 }
 
 // One frame of our page. True when it has been left.

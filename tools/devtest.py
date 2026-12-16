@@ -13,7 +13,9 @@ Everything it writes stays in build/devtest (ignored by git); results.log has on
 "check" runs the real window code twice: on SDL's dummy drivers (pad presses at exact frames), and as a real window with real keys on a
 Windows desktop of its own (hidden_desktop.py; pictures of that window in shots/window_*.png). Nothing on screen and no sound.
 """
+import array
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -31,9 +33,28 @@ EXE = KIT / "build/native-bouncer/ps2run.exe"
 CARD, STATE = WORK / "card.ps2", WORK / "options.state"
 OPTIONS = 3950  # the frame of STATE: power-on to the Options screen, cursor on CONTROLLER SETTINGS
 TO_OPTIONS = ["3200:start", "3420:start", "3590:down", "3650:down", "3710:down", "3770:cross"]
-TO_DISPLAY = ["10:down", "40:down", "90:cross", "170:cross"]  # from the Options screen; the page takes input from about frame 200
-SETTINGS = ("fullscreen", "scale", "upscaler", "look", "overscan")
-DEFAULTS = {"fullscreen": "off", "scale": "auto", "upscaler": "auto", "look": "sharp_edges", "overscan": "0"}
+DEFAULTS = {"fullscreen": "off", "window_height": "720", "vsync": "2", "overscan": "0", "scale": "auto", "upscaler": "auto", "look": "sharp_edges", "sharp_2d": "sharp",
+            "show_fps": "0", "graphics_api": "0", "volume": "100", "mute_in_background": "0", "rumble": "100", "stick_deadzone": "0",
+            "mouse_stick": "off", "mouse_speed": "1", "mouse_invert": "off"}
+TO_MENU = "down down cross"  # from the Options screen to the top page of PC SETTINGS
+# one step on every row, from that page; Full Screen comes last on its page, because it greys out Window Size
+CHANGE_ALL = ("cross down right down right down right up up up right triangle "
+              "down cross right down right down right down right triangle "
+              "down cross right down right triangle "
+              "down cross left down right triangle "
+              "down cross left down right down right down right down right triangle")
+CHANGED = {"fullscreen": "on", "window_height": "480", "vsync": "0", "overscan": "3", "scale": "1", "upscaler": "spatial", "look": "crisp", "sharp_2d": "sharpest",
+           "show_fps": "1", "graphics_api": "1", "volume": "95", "mute_in_background": "1", "rumble": "90", "stick_deadzone": "5",
+           "mouse_stick": "left", "mouse_speed": "1.1", "mouse_invert": "x"}
+
+
+def timed(words, at=10):
+    """Pad presses for run(), with time for a page to open; returns them and the frame after the last."""
+    presses = []
+    for word in words.split():
+        presses.append(f"{at}:{word}")
+        at += {"cross": 80 if len(presses) < 4 else 40, "triangle": 40}.get(word, 14)
+    return presses, at
 
 
 def later(presses, start):
@@ -44,8 +65,9 @@ def game_args(card):
     return [str(EXE), "games/bouncer/disc/SLUS_200.69", "--disc", "games/bouncer/disc.iso", "--game-dir", "games/bouncer", "--memcard", str(card), "--no-record"]
 
 
-def run(name, frames, presses, *extra, keys=None, boot=False):
-    """One run to the given frame on a fresh card; returns its log. With keys (a file) the window code runs, hidden."""
+def run(name, frames, presses, *extra, keys=None, boot=False, sound=None):
+    """One run to the given frame on a fresh card; returns its log. With keys (a file) the window code runs, hidden; sound is a file for what the
+    sound device gets (raw 16-bit samples)."""
     card = WORK / "cards" / f"{name}.ps2"
     card.parent.mkdir(parents=True, exist_ok=True)
     if not CARD.exists():
@@ -61,6 +83,8 @@ def run(name, frames, presses, *extra, keys=None, boot=False):
     if keys:
         args.append("--window")
         env.update(SDL_VIDEODRIVER="dummy", SDL_AUDIODRIVER="dummy", PS2_SDL_RENDERER="1", PS2_KEYS=str(keys))
+        if sound:
+            env.update(SDL_AUDIODRIVER="disk", SDL_DISKAUDIOFILE=str(sound))
     log = WORK / f"{name}.log"
     with open(log, "wb") as out:
         code = subprocess.run(args, cwd=KIT, env=env, stdout=out, stderr=subprocess.STDOUT, timeout=300).returncode
@@ -141,7 +165,7 @@ class Window:
 def saved(keys):
     lines = (line.split("=", 1) for line in keys.read_text(encoding="utf-8").splitlines() if "=" in line and not line.startswith("#"))
     values = {k.strip(): v.strip() for k, v in lines}
-    return {s: values.get(s) for s in SETTINGS}
+    return {s: values.get(s) for s in DEFAULTS}
 
 
 def check():
@@ -156,59 +180,86 @@ def check():
     expect("menu model unit test", unit.returncode, 0)
 
     mine = [p for p in (GAME / "bouncer.ps2", GAME / "keys.ini") if p.exists()]
-    before = [p.read_bytes() for p in mine]
+    players = [p.read_bytes() for p in mine]
     keys = WORK / "keys.ini"
     keys.unlink(missing_ok=True)
-    changed = {"fullscreen": "on", "scale": "1", "upscaler": "spatial", "look": "crisp", "overscan": "3"}
-    log = run("change", 400, TO_DISPLAY + ["210:right", "240:down", "260:right", "290:down", "310:right", "340:down", "360:right", "380:down", "392:right"],
-              keys=keys)
-    expect("each Display row applies at once",
+    presses, end = timed(f"{TO_MENU} {CHANGE_ALL}")
+    log = run("change", end + 20, presses, keys=keys)
+    expect("the changes of the picture apply at once",
            [w in log for w in ("[window] full screen on", "switched live to 1x", "upscaler: spatial (2)", "picture look 0", "overscan crop: 3%")], [True] * 5)
-    expect("each Display row is saved", saved(keys), changed)
-    log = run("default", 320, TO_DISPLAY + ["215:up", "235:left", "265:cross"], keys=keys)
-    expect("saved settings load at the next start", ["upscaler: spatial (2) from keys.ini" in log, "resolution 1x from" in log, "full screen off" in log], [True] * 3)
-    expect("DEFAULT resets and saves every row", saved(keys), DEFAULTS)
+    expect("a change on every row is saved", saved(keys), CHANGED)
+    presses, end = timed(f"{TO_MENU} up up cross cross cross")  # System, Reset All Settings, twice
+    log = run("default", end + 20, presses, keys=keys)
+    expect("saved settings load at the next start",
+           [w in log for w in ("upscaler: spatial (2) from keys.ini", "resolution 1x from", "mouse stick left", "full screen off")], [True] * 4)
+    expect("Reset All Settings resets and saves every row", saved(keys), DEFAULTS)
     card = (WORK / "cards/default.ps2").read_bytes()
     expect("changing settings leaves the memory card alone", card == CARD.read_bytes(), True)
+    loudness = []  # of the sounds of moving through the menu: the Options screen has no music
+    presses, end = timed(TO_MENU + " down" * 12)
+    for volume in (100, 50):
+        keys.write_text(f"volume = {volume}\n", encoding="utf-8")
+        sound = WORK / "sound.raw"
+        run("volume", end, presses, keys=keys, sound=sound)
+        samples = array.array("h", sound.read_bytes())
+        loudness.append((sum(v * v for v in samples) / len(samples)) ** 0.5)
+    expect("the menu's sounds are heard, at Volume 50 half as loud", loudness[0] > 50 and 0.45 < loudness[1] / loudness[0] < 0.55, True)
+    print(f"     loudness {loudness[0]:.0f} and {loudness[1]:.0f}")
+
     keys.unlink()
     with Window("window", keys) as w:
         w.press("down", "down")
-        w.press("enter", "enter", then=1.5)
+        w.press("enter", "enter", then=1.5)  # the Display page
         windowed = w.picture("display")
         expect("the window shows the Display page", max(high for _, high in windowed.getextrema()) > 100, True)
-        w.press("right")
+        w.press("down", "right", then=1)
+        larger = w.picture("larger").size
+        w.press("left", then=1)
+        expect("Window Size changes the window", [larger, w.picture("again").size], [(1280, 960), windowed.size])
+        w.press("down", "right")
+        expect("VSync changes how pictures are presented", w.wait("presenting with Immediate"), True)
+        w.press("up", "up", "right")
         on = w.wait("[window] full screen on")
         time.sleep(1)
         full = w.picture("fullscreen")
         size = tuple(hidden_desktop.u32.GetSystemMetrics(i) for i in (0, 1))
         expect("Full Screen fills the screen", [on, full.size == size, max(high for _, high in full.getextrema()) > 100], [True] * 3)
-        # the DEFAULT and BACK buttons do not change by themselves; full screen, since a small window shrinks the picture and no upscaler runs then
-        def buttons(name):
-            image = w.picture(name)
-            return image.crop((0, image.height * 3 // 4, image.width, image.height * 9 // 10))
 
-        w.press("down", "down", "down", then=0.6)
-        sharp = buttons("look_sharp")
+        # the DEFAULT and BACK buttons do not change by themselves; full screen, since a small window shrinks the picture and no upscaler runs then
+        def part(name, top, bottom):
+            image = w.picture(name)
+            return image.crop((0, int(image.height * top), image.width, int(image.height * bottom)))
+
+        def difference(x, y):
+            return max(high for _, high in ImageChops.difference(x, y).getextrema())
+
+        w.press("e", "down", "enter", then=0.8)  # Graphics
+        w.press("down", "down", then=0.6)
+        sharp = part("look_sharp", 0.75, 0.9)
         w.press("right", then=1)
-        crisp = buttons("look_crisp")
+        crisp = part("look_crisp", 0.75, 0.9)
         w.press("up", "right", then=1)
-        spatial = buttons("upscaler_spatial")
+        spatial = part("upscaler_spatial", 0.75, 0.9)
         w.press("right", then=1)
-        cubic = buttons("upscaler_cubic")
-        most = [max(high for _, high in ImageChops.difference(x, y).getextrema()) for x, y in ((sharp, crisp), (crisp, spatial), (crisp, cubic))]
+        cubic = part("upscaler_cubic", 0.75, 0.9)
+        most = [difference(sharp, crisp), difference(crisp, spatial), difference(crisp, cubic)]
         print(f"     largest difference of 255: look sharp to crisp {most[0]}, crisp to spatial upscaler {most[1]}, to cubic {most[2]}")
         expect("Picture Look and Upscaler change the presented picture", [n > 10 for n in most], [True] * 3)
-        w.press("up", "up", "left")
+        w.press("e", "down", "enter", then=0.8)  # Performance
+        without = part("no_fps", 0, 0.13)
+        w.press("right", then=2.5)
+        expect("Show Frame Rate puts a number over the picture", difference(without, part("fps", 0, 0.13)) > 50, True)
+        w.press("e", "up", "up", "enter", then=0.8)
+        w.press("left")
         off = w.wait("[window] full screen off")
         time.sleep(1)
         expect("Full Screen off gives the window back", [off, w.picture("again").size], [True, windowed.size])
-        w.press("e", then=1)
-        w.press("e", then=1)
+        w.press("e", "e", then=1)
         expect("the close button ends the game", w.close(), 0)
     values = saved(keys)
     expect("the window's changes are saved", [values["fullscreen"], values["upscaler"], values["look"]], ["off", "sharp", "crisp"])
 
-    expect("the player's card and keys.ini are untouched", [p.read_bytes() for p in mine] == before, True)
+    expect("the player's card and keys.ini are untouched", [p.read_bytes() for p in mine] == players, True)
 
     line = f"{time.strftime('%Y-%m-%d %H:%M')} check {sum(results)}/{len(results)}"
     with open(WORK / "results.log", "a", encoding="utf-8") as f:
@@ -241,8 +292,13 @@ def build():
     path = os.pathsep.join([os.environ["PATH"], *(str(portable / p) for p in ("llvm-mingw/bin", "cmake/bin", "ninja", "python"))])
     log = WORK / "build.log"
     with open(log, "wb") as out:
-        code = subprocess.run([str(portable / "ninja/ninja.exe"), "-C", "build/native-bouncer", "ps2run"], cwd=KIT, env={**os.environ, "PATH": path},
-                              stdout=out, stderr=subprocess.STDOUT).returncode
+        # the runtime library is a build of its own, whose folder the game's build names
+        runtime = re.search(r"runtime-native-\w+", (KIT / "build/native-bouncer/build.ninja").read_text(encoding="utf-8"))[0]
+        for folder, target in ((runtime, "all"), ("native-bouncer", "ps2run")):
+            code = subprocess.run([str(portable / "ninja/ninja.exe"), "-C", f"build/{folder}", target], cwd=KIT, env={**os.environ, "PATH": path},
+                                  stdout=out, stderr=subprocess.STDOUT).returncode
+            if code:
+                break
     print("build ok" if code == 0 else f"build failed, see {log}")
     return code
 

@@ -21,8 +21,9 @@ handoff; keep it under two pages. Open work is in beads (`bd ready`), not here.
 - The game has cursors 0 to 3 for its tiles and 4 for EXIT; ours is 5 and opens page 6.
   Our drawing uses guest RAM at `0xE0000`, which was zero in every save state looked at.
 - `host/port_settings.hpp` (patch 0006) is the only way from the menu to a setting. The game
-  thread asks, and the window thread applies it the way the F1 menu does and writes
-  `keys.ini`. `keys.ini` owns these settings; the launcher reads and writes the same file.
+  thread asks, and the window thread applies it (`port_apply` in `window.cpp`) and writes
+  `keys.ini`. New whole-number settings are one line in `kOptions` (`keymap.cpp`), one in the
+  enum, `port_option` and `PortSettings`, and one each in `menu.cpp` and `devtest.py`. `keys.ini` owns these settings; the launcher reads and writes the same file.
   Without a window (headless) a value is only remembered for the run.
 - Default keys: arrows, Enter or Space = Cross, E = Circle, right click = Triangle (back),
   left click = Square. So left click does not confirm in menus yet.
@@ -32,11 +33,11 @@ handoff; keep it under two pages. Open work is in beads (`bd ready`), not here.
 | Goal | Status | Next gap |
 |---|---|---|
 | G1 60 fps | Auto, 1x and 2x hold 59.9 to 60.3 fps in the first brawl (RTX 4070 SUPER); 4x is 19 fps | `bouncer-boq`; game clock against a wall clock; a heavier scene |
-| G2 Settings menu | Partial: Display page, `devtest.py check` 7/7 | `bouncer-hs6.3`, then `bouncer-hs6.4` |
+| G2 Settings menu | Partial: 6 of 7 pages, 17 settings, `devtest.py check` 17/17 | `bouncer-hs6.4`: Buttons and Keys, mouse, prompts, Pause menu |
 | G3 Launcher | Partial | setup progress in the launcher; spaces and accents in paths |
 | G4 Playtest-ready | Partial: save, quit, load and play on works by script; no person has played it | `bouncer-c3t` |
 | G5 GitHub-ready | Partial: a private path in old history | `bouncer-dd3` (owner) |
-| G6 Upscaling | Partial | `bouncer-b8r`: no picture of the presented window yet |
+| G6 Upscaling | Partial: the presented picture can be captured now | `bouncer-b8r`: with the default look, Off = Sharp and Auto = Spatial, and the two differ by 1/255 |
 
 ## Decisions by the owner
 
@@ -49,7 +50,8 @@ handoff; keep it under two pages. Open work is in beads (`bd ready`), not here.
   back, and the prompts match the device in use.
 - Changes apply at once where possible and are saved. Rows that need a restart say so.
 - One category first, shown to the owner with screenshots, then the rest. The Display page
-  screenshots were sent on 2026-12-16; no comment on the look yet.
+  screenshots were sent on 2026-12-16; no comment on the look yet. Resolution, Upscaler
+  and Picture Look have since moved from Display to Graphics (our choice, not the owner's).
 - Never write our settings into the game's save. A rebind press must not also move or close
   the menu. Check that the fonts have every character used, in every language.
 - Test from the title and the Pause menu on copies, then say what was and was not tested.
@@ -62,12 +64,16 @@ handoff; keep it under two pages. Open work is in beads (`bd ready`), not here.
 - `python tools/devtest.py build`, then `check`. Results build up in
   `build/devtest/results.log`; logs and captures are beside it. It makes its own card, its
   own `keys.ini` and its own save state (Options screen, about 15 s after each build).
-- `check` runs the real window code on SDL's dummy drivers, with no GPU window and no sound.
-  It proves that the rows apply, save, load again and reset. It does not prove the picture
-  in a window, the keyboard or the sounds.
+- `check` has two parts. Pad presses at exact frames, with the window code on SDL's dummy
+  drivers: one step on every row, saved, loaded again, reset, and the menu's sounds recorded
+  at two volumes. Then a real Direct3D window with real keys on a Windows desktop of its own
+  (`tools/hidden_desktop.py`, class `Window`), with pictures of what the window shows in
+  `build/devtest/shots/window_*.png`: size, VSync, full screen, look, upscaler, frame rate.
+- Not proven by it: Vulkan, Mute in Background, rumble and dead zone on a real pad, the mouse
+  stick settings in play (they are only shown to be saved), and how anything sounds or feels.
 - `python tools/devtest.py shot <name> "<frames>" <frame:button> ...` gives a picture sheet.
-  `--boot` starts at power-on. Example, the Display page: `shot display "250" 10:down
-  40:down 90:cross 170:cross`.
+  `--boot` starts at power-on. Example, the Graphics page: `shot graphics "280"
+  10:down 40:down 90:cross 205:down 220:cross`.
 - `python tools/devtest.py window` is a visible window for a person. Ask the owner first.
 - After changing `probes.txt`: copy it to `ps2-native-recomp/games/bouncer/`, then run
   `bash scripts/port.sh bouncer games/bouncer/disc.iso --native-only --no-explore` in the
@@ -79,6 +85,9 @@ handoff; keep it under two pages. Open work is in beads (`bd ready`), not here.
 
 ## Dead ends
 
+- The small window cannot show the upscaler: a 2x picture is larger than 960x720 and is
+  shrunk. Compare in full screen, on the DEFAULT and BACK buttons (the heading is too dark).
+- The thin font has no dark colour: greyed-out values are drawn with less alpha.
 - Layout entries of type 4 at height 88 show a seam (they are 48 high). Use type 3.
 - Fonts 1, 3 and 4 draw garbage through layout entries. The pressed glow needs the text
   style directly (`glowing_text`).
@@ -93,14 +102,18 @@ handoff; keep it under two pages. Open work is in beads (`bd ready`), not here.
 
 ## Next step
 
-`bouncer-hs6.3`, to finish without the owner's screen:
-1. Copy `tools/hidden_desktop.py` from Clock Tower II (`~/Projects/ClockTower2Recomp-ElectricBoogalo`).
-   It starts a real window on a Windows desktop of its own. Use it for a `check` that sends
-   real keys (arrows, Enter, E) and turns full screen on and off, with the sound off.
-2. Capture the presented window there. That also answers `bouncer-b8r`.
-3. Close the bead with that evidence. Left for the owner: how the sounds sound and how it
-   feels (`devtest.py window`). Don't wait for it.
+`bouncer-hs6.4`, in this order:
+1. Buttons and Keys page (the only greyed-out one). `keymap::assign_input` already swaps keys
+   and refuses the program's own; `capture_event` in `window.cpp` is the F1 menu's capture.
+   It needs a binding row kind, texts that cross from the window thread to the game thread,
+   and a press that only binds. Controller buttons cannot be changed in the runtime yet
+   (`kPadButtons`). It is the first page with more rows than fit, so test the scrolling.
+2. Mouse in the menu (hover, left click confirms, right click goes back) and prompts that
+   follow the device in use.
+3. The Pause menu entry. A worker was reverse-engineering it on 2026-12-16: see
+   `OPTIONS_MENU_RE.md` section 7 and, if that is still the short old text, start from
+   `work/g1_brawl.state`.
+4. The glyph check for every language (the unit test covers the English font only).
 
-Then `bouncer-hs6.4`. Take sliders, headers, scrolling, restart marks and binding rows from
-Clock Tower's `src/pcsettings/pcs_ui.c`. Make the Graphics page first. The Pause menu's
-functions are unknown: start from `work/g1_brawl.state` and `OPTIONS_MENU_RE.md` section 7.
+Show the owner screenshots of the pages. Their ear and hands are still needed for sound and
+feel (`devtest.py window`); don't wait for it.
