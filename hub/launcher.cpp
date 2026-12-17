@@ -619,7 +619,7 @@ static void draw(Graphics &g) {
             static const wchar_t *labels[5] = { L"Auto", L"1x native", L"2x sharp", L"3x high", L"4x ultra" };
             centered(g, labels[i], rc, i == 0 ? 15 : 13, on ? Color(255, 120, 240, 180) : Color(255, 220, 226, 238), on ? FontStyleBold : FontStyleRegular);
         }
-        text(g, L"Auto scale: 2x -> 1x to hold 60. Upscaler Auto uses spatial when enlarging.", 600, 420, 11, Color(255, 125, 140, 162));
+        text(g, g_scale > 2 ? L"3x and 4x can run below 60 frames a second." : L"Auto scale: 2x -> 1x to hold 60. Upscaler Auto uses spatial when enlarging.", 600, 420, 11, Color(255, 125, 140, 162));
         SolidBrush bs(Color(255, 196, 36, 48)); Pen ps(Color(255, 255, 110, 118), g_focus == 4 ? 2.4f : 1.4f);
         roundRect(g, Rect(g_sPlayRc.left, g_sPlayRc.top, 364, 48), 6, bs, ps); centered(g, L"PLAY", g_sPlayRc, 20, Color(255, 255, 255, 255), FontStyleBold);
         SolidBrush bq(g_focus == 5 ? Color(255, 40, 54, 78) : Color(255, 26, 35, 52)); Pen pback(g_focus == 5 ? Color(255, 120, 240, 180) : Color(255, 70, 86, 112), g_focus == 5 ? 2.2f : 1.4f); roundRect(g, Rect(g_sBackRc.left, g_sBackRc.top, 364, 48), 6, bq, pback);

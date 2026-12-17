@@ -90,7 +90,9 @@ it.
 - Native 16:9 (Aspect Ratio) was only checked by script. Please look for holes
   or missing people at the sides, HUD or text in a wrong shape, and a wrong
   shape of the picture when a scene, a movie or a menu begins. A change in the
-  Pause menu is complete once the game goes on.
+  Pause menu is complete once the game goes on. Please also switch it often, in
+  menus, fights and movies (PC SETTINGS, Display): 3165 changes by script did
+  not crash it.
 - The gamepad launcher path has not been tested with a physical pad.
 
 ## What has only been tested by script

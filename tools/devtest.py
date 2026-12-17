@@ -14,6 +14,8 @@
   python tools/devtest.py setup [<disc>]
                                        a first build from a clean clone in the temp folder, through Play.cmd and the launcher (minutes; downloads)
   python tools/devtest.py launcher     the launcher's Aspect ratio row alone (part of check); pictures in shots/launcher_*.png
+  python tools/devtest.py switch [<minutes>]
+                                       changes the aspect ratio until the game crashes or the time (10) is over
   python tools/devtest.py window       a visible window for a person: starts in the Options screen, with its own card and keys.ini,
                                        both kept for the next run
 
@@ -23,6 +25,7 @@ Windows desktop of its own (hidden_desktop.py; pictures of that window in shots/
 """
 import array
 import os
+import random
 import re
 import shutil
 import subprocess
@@ -668,6 +671,64 @@ def setup(disc=str(GAME / "disc.iso")):
     return 0 if built else 1
 
 
+def switch(minutes="10"):
+    """Changes the aspect ratio with real keys until the game crashes, stops answering, or the time is over: in the Options, and from the Pause menu of a
+    fight, Versus and a movie with play in between. Now and then also full screen, the window size and the resolution. After every burst keys.ini must
+    have the value that the presses lead to: that shows that the game still runs and took each one."""
+    keys, end, total, luck = WORK / "switch.ini", time.time() + float(minutes) * 60, 0, random.Random(1)
+
+    def tap(w, name, seconds=0.05):  # three frames down, three up: the game needs one of each
+        arrow = w.KEYS[name] in range(0x25, 0x29)
+        for down in (True, False):
+            hidden_desktop.key(w.hwnd, w.KEYS[name], down, arrow)
+            time.sleep(seconds)
+
+    def memory(w):
+        line = subprocess.run(["tasklist", "/fi", f"pid eq {w.process.pid}", "/fo", "csv", "/nh"], capture_output=True, text=True, errors="replace").stdout
+        return int("0" + re.sub(r"\D", "", line.strip().rsplit('","', 1)[-1])) // 1024
+
+    while time.time() < end:
+        for scene in ("options", "fight", "versus", "movie"):
+            aspect, done, left = 0, 0, min(end, time.time() + 60)
+            keys.write_text("scale = 2\naspect = 0\n", encoding="utf-8")
+            with Window("switch", keys, scene) as w:
+                before = memory(w)
+                if scene == "options":
+                    w.press("down", "down", "enter", "enter")
+                while time.time() < left:
+                    if scene != "options":
+                        w.press("esc", "left", "down", "enter", "enter", then=0.6)
+                    w.press("down", "down", then=0.1)  # from Full Screen to Aspect Ratio
+                    for _ in range(luck.randint(1, 60 if scene == "options" else 8)):
+                        tap(w, "left" if aspect else "right")
+                        aspect, done = 1 - aspect, done + 1
+                    if luck.random() < 0.3:  # a change of the window on top of one of the shape
+                        w.press("up", "right", "left", "down", then=0.05)
+                    if luck.random() < 0.2:
+                        w.press("up", "up", "right", "left", "down", "down", then=0.3)
+                    w.press("up", "up", then=0.1)
+                    time.sleep(0.3)
+                    got = saved(keys, ["aspect"])["aspect"]
+                    if w.process.poll() is not None or got != str(aspect):
+                        w.picture("switch_failed") if w.process.poll() is None else None
+                        shutil.copy(w.log, WORK / "switch_failed.log")
+                        sys.exit(f"devtest: after {total + done} changes, {done} of them in this {scene} scene: exit code {w.process.poll()}, aspect {got}, expected {aspect}; "
+                                 f"see {WORK / 'switch_failed.log'} and {SHOTS / 'window_switch_failed.png'}")
+                    if scene != "options":
+                        w.press("esc", "esc", "esc", then=0.6)  # a page back each, then on with the game
+                        time.sleep(luck.uniform(0.1, 1.5))
+                after = memory(w)
+                w.picture(f"switch_{scene}")
+                code = w.close()
+            total += done
+            print(f"{scene}: {done} changes, {total} in all, memory {before} to {after} MB, exit code {code}", flush=True)
+            if code:
+                sys.exit(f"devtest: the game ended badly, see {w.log}")
+            if time.time() >= end:
+                break
+    return 0
+
+
 def launcher():
     """The launcher's "Aspect ratio" row, on the hidden desktop. A copy in a folder of its own: it reads and writes the keys.ini beside itself."""
     folder = WORK / "launcher"
@@ -734,7 +795,7 @@ def window():
 
 
 if __name__ == "__main__":
-    commands = {"build": build, "check": check, "shot": shot, "upscalers": upscalers, "setup": setup, "launcher": lambda: 0 if launcher() else "devtest: the Aspect ratio row does not write keys.ini", "window": window}
+    commands = {"build": build, "check": check, "shot": shot, "upscalers": upscalers, "setup": setup, "switch": switch, "launcher": lambda: 0 if launcher() else "devtest: the Aspect ratio row does not write keys.ini", "window": window}
     if len(sys.argv) < 2 or sys.argv[1] not in commands or (sys.argv[1] == "shot" and len(sys.argv) < 4):
         sys.exit(__doc__)
     WORK.mkdir(parents=True, exist_ok=True)

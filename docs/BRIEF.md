@@ -51,11 +51,11 @@ handoff; keep it under two pages. Open work is in beads (`bd ready`), not here.
 
 | Goal | Status | Next gap |
 |---|---|---|
-| G1 60 fps | Partial: Auto, 1x and 2x hold 60 in all four fights measured, the train roof included, 2x also at 16:9 (RTX 4070 SUPER, hidden desktop); 3x 42 fps, 4x 19 fps | `bouncer-boq` (owner) |
-| G2 Settings menu | Scripted work done: all 7 pages, rebinding, mouse, device prompts in Options, all Pause menus (English and Japanese) and the game's other menus (English); `devtest.py check` 50/50 on a free card (2026-12-17 12:16), native 16:9 included | a person playing with it (`bouncer-c3t`) |
+| G1 60 fps | Partial: Auto, 1x and 2x hold 60 in all four fights measured, the train roof included, 2x also at 16:9 (RTX 4070 SUPER, hidden desktop); 3x 42 fps, 4x 19 fps, which the owner accepts (both menus say it) | a person playing (`bouncer-c3t`) |
+| G2 Settings menu | Scripted work done: all 7 pages, rebinding, mouse, device prompts in Options, all Pause menus (English and Japanese) and the game's other menus (English); `devtest.py check` 50/50 on a free card (2026-12-17 13:21), native 16:9 included | a person playing with it (`bouncer-c3t`) |
 | G3 Launcher | Partial: `Play.cmd` builds the launcher, which builds the game and shows the progress; run by script from a clean clone (`devtest.py setup`) | a person clicks through it (`bouncer-c3t`) |
 | G4 Playtest-ready | Partial: a clean clone builds with only Git and Python on the PC, in a folder with a space, accent and apostrophe, and runs; save, quit, load and play on works by script; no person has played it | `bouncer-c3t` |
-| G5 GitHub-ready | Partial: GitHub still serves the old commits by id | `bouncer-dd3` (owner) |
+| G5 GitHub-ready | Done as far as the owner wants: GitHub still serves the old commits by id, and the owner lets that be (`bouncer-dd3`) | - |
 | G6 Upscaling | Partial: Auto and Spatial are edge-directed (FSR 1 EASU); compared with Off and Sharp at 720p to 4K and 16:9: no seams, halos or wrong bars | movies and motion (a person); 60 fps depends on G1 |
 
 ## Decisions by the owner
@@ -79,7 +79,8 @@ handoff; keep it under two pages. Open work is in beads (`bd ready`), not here.
 - Push as it is, known bugs included (2026-12-16), and take the private path out of the public history: rewritten and force-pushed the same day, so
   every commit id changed. Old ids in beads: `work/history/commit-map.txt`. Never push an old commit again. GitHub still serves the old commits by
   their id (`bouncer-dd3`). That approval was for these pushes; ask before another.
-- Waiting for an answer: whether 3x and 4x may stay offered below 60 fps.
+- 2026-12-17: 3x and 4x stay, with a note in the menu that they can run below 60. No request to GitHub Support about the old commits. The default
+  stays 4:3, 16:9 is a choice; the owner plays 16:9 later (4:3 works for them already). Brightness stays: nobody knows of a PS2 or PCSX2 to compare with.
 
 ## Testing
 
@@ -103,6 +104,7 @@ handoff; keep it under two pages. Open work is in beads (`bd ready`), not here.
   `shot p "100" --fight 20:start 50:down 65:cross`. `--japanese` has the game's menus in Japanese.
 - A story run played on by script, with the picture in its real shape: `work/story.py` and `work/w.py` (see `WIDESCREEN.md`). `work/wide_try.py` runs only the 16:9 checks of `devtest.py` (1 minute).
 - `python tools/devtest.py launcher`: the launcher's Aspect ratio row alone.
+- `python tools/devtest.py switch [minutes]`: changes the aspect ratio with real keys until the game crashes or the time is over (not part of `check`).
 - The fight checks need `work/g1_brawl.state`, which is ignored and only on this computer.
 - `python tools/devtest.py upscalers [part of a name]`: every upscaler on one held picture, 720p to 4K. `setup [disc]`: a first build from a clean clone in the temp folder, through `Play.cmd` and the launcher (3 minutes).
 - `python tools/play_on.py <state> <frame> <to frame>` plays the story on by itself (headless) and leaves pictures and states; that is how to reach later scenes.
@@ -156,8 +158,5 @@ handoff; keep it under two pages. Open work is in beads (`bd ready`), not here.
 Native 16:9 (`bouncer-7sw`) is done and closed; evidence with dates in `WIDESCREEN.md`. Nothing is left that a session can do without the owner or a person.
 Public `origin/main` was pushed up to 34b8395 on 2026-12-17, with the owner's approval. Ask before the next push.
 Waiting for the owner or a person:
-1. `bouncer-c3t`: the playtest (`docs/PLAYTEST.md`), with sound, feel, a real pad, and clicking through `Play.cmd` and the launcher.
-2. `bouncer-boq`: may 3x and 4x stay offered below 60 fps?
-3. `bouncer-dd3`: GitHub still serves the old commits by id: the owner asks GitHub Support, or creates the repository again.
-4. `bouncer-oyc`: needs a PS2 or PCSX2 to compare with.
-5. Should 16:9 be the default? It is 4:3 until the owner says so.
+1. `bouncer-c3t`: the playtest (`docs/PLAYTEST.md`), by the owner, with 16:9 and switching the aspect ratio, sound, feel, a real pad, and clicking through `Play.cmd` and the launcher.
+2. `bouncer-oyc` (deferred): needs a PS2 or PCSX2 to compare with.

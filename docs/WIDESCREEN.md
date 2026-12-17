@@ -62,6 +62,12 @@ state was loaded, so only the fixed 2x compares the shapes.
 `devtest.py check` 50/50 on a free card (2026-12-17 12:16), seven of them new with 16:9. The launcher's "Aspect ratio" row (`devtest.py launcher`, now part of `check`): right arrow and
 click write `aspect` 1 and 0 to a copy's `keys.ini` and leave the other lines; pictures `build/devtest/shots/launcher_*.png`.
 
+## 2026-12-17 Switching until it crashes
+
+`python tools/devtest.py switch 30`: 3165 changes of Aspect Ratio with real keys in 30 minutes, some with full screen and the window size changed right after, in the
+Options and in the Pause menu of a fight, Versus and a movie with play in between. No crash, every press taken, 29 clean exits (each scene runs for up to a minute, then the game starts
+again). Memory stays level (the movie takes 70 MB once, at its start, with or without a change). Hidden desktop, Direct3D 12, resolution 2x.
+
 ## Tools
 
 `work/w.py <name> <aspect> <scene or state:frame> "<offsets>" [offset:button ...]` makes a sheet with each picture in its shape; `work/story.py` plays on and makes

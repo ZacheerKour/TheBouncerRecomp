@@ -154,6 +154,7 @@ std::string Menu::line() const {
     if (binding) return "Press the new key or button. Esc or wait: no change";
     if (row().kind != Kind::value) return "";
     if (const char *why = unavailable(row().setting)) return why;
+    if (row().setting == kResolution && get(kResolution) > 2) return "Can run below 60 frames a second";
     return restart_pending(row().setting) ? "Used when the game starts the next time" : "";
 }
 
