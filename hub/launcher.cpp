@@ -17,7 +17,9 @@
 #include <cstdio>
 #include <cstring>
 #include <cwctype>
+#include <filesystem>
 #include <fstream>
+#include <sstream>
 #include <string>
 #include <vector>
 
@@ -161,7 +163,7 @@ static std::wstring validateDisc(const std::wstring &path) {
 // choice there too, so the launcher and the F1 overlay have one source of truth.
 // Resolution scale: 0 = auto (starts at 2x, steps down to 1x if frames miss 60 fps), 1..4 fixed.
 static int readKeysScale() {
-    std::ifstream f(narrow(keysIniPath()));
+    std::ifstream f{std::filesystem::path(keysIniPath())};
     std::string line;
     int found = -1;
     while (std::getline(f, line)) {
@@ -179,14 +181,14 @@ static void writeKeysKeyValue(const std::wstring &path, const char *key, const s
     std::vector<std::string> lines;
     bool had = false, found = false;
     const std::string prefix = std::string(key) + "=";
-    { std::ifstream f(narrow(path)); std::string line; while (std::getline(f, line)) { had = true; if (!line.empty() && line.back() == '\r') line.pop_back(); lines.push_back(line); } }
+    { std::ifstream f{std::filesystem::path(path)}; std::string line; while (std::getline(f, line)) { had = true; if (!line.empty() && line.back() == '\r') line.pop_back(); lines.push_back(line); } }
     for (auto &line : lines) {
         std::string t;
         for (char ch : line) if (ch != ' ' && ch != '\t') t.push_back((char)std::tolower((unsigned char)ch));
         if (t.rfind(prefix, 0) == 0) { line = std::string(key) + " = " + value; found = true; }
     }
     if (!found) lines.push_back(std::string(key) + " = " + value);
-    std::ofstream f(narrow(path), std::ios::trunc);
+    std::ofstream f(std::filesystem::path(path), std::ios::trunc);
     if (!had) f << "# written by TheBouncerRecomp launcher\n";
     for (const auto &line : lines) f << line << "\n";
 }
@@ -209,7 +211,7 @@ static int parseUpscaler(const std::string &raw) {
     return -1;
 }
 static int readKeysUpscaler() {
-    std::ifstream f(narrow(keysIniPath()));
+    std::ifstream f{std::filesystem::path(keysIniPath())};
     std::string line;
     int found = -1;
     while (std::getline(f, line)) {
@@ -221,7 +223,7 @@ static int readKeysUpscaler() {
 }
 static void writeKeysUpscaler(int upscaler) { writeKeysKeyValue(keysIniPath(), "upscaler", upscalerKeyWord(upscaler)); }
 static int readKeysFullscreen() {
-    std::ifstream f(narrow(keysIniPath()));
+    std::ifstream f{std::filesystem::path(keysIniPath())};
     std::string line;
     int found = -1;
     while (std::getline(f, line)) {
@@ -247,7 +249,7 @@ static void refreshDiscStatus() {
 }
 static void loadIni() {
     g_ini = g_base + L"\\launcher.ini";
-    std::ifstream f(narrow(g_ini));
+    std::ifstream f{std::filesystem::path(g_ini)};
     std::string line;
     while (std::getline(f, line)) {
         size_t e = line.find('='); if (e == std::string::npos) continue;
@@ -266,7 +268,7 @@ static void loadIni() {
     refreshDiscStatus();
 }
 static void saveIni() {
-    std::ofstream f(narrow(g_ini), std::ios::trunc);
+    std::ofstream f(std::filesystem::path(g_ini), std::ios::trunc);
     f << "disc=" << narrow(g_disc) << "\nfullscreen=" << (g_fullscreen ? 1 : 0)
       << "\nwidescreen=" << (g_wide ? 1 : 0) << "\nscale=" << g_scale
       << "\nupscaler=" << upscalerKeyWord(g_upscaler) << "\n";
@@ -284,10 +286,156 @@ static void pickDisc() {
     if (GetOpenFileNameW(&of)) { g_disc = buf; saveIni(); refreshDiscStatus(); }
 }
 
+// --- Building the game (tools/build.sh --game), shown on the main page --------
+// What build.sh prints goes to build/setup.log. Its steps ("== [3/6] ...") give the line and the place of the bar, and the compiler's
+// own count ("[120/431]", in a log of the toolkit) moves the bar on within a step.
+struct SetupStep { const char *mark; const wchar_t *label; int from, to; };  // from, to: percent of the whole time, measured on a first build
+static const SetupStep kSetupSteps[] = {
+    { "", L"Checking the toolkit", 0, 8 },
+    { "== [1/6]", L"Reading your disc", 8, 9 },
+    { "== [2/6]", L"Reading the game's program", 9, 10 },
+    { "== [3/6]", L"Translating the game to C++", 10, 15 },
+    { "== [4/6]", L"Compiling", 15, 28 },  // the PS2 hardware first; a second build has that already
+    { "runtime: built", L"Compiling the game", 28, 88 },
+    { "== [5/6]", L"Translating the vector programs", 88, 89 },
+    { "== [6/6]", L"Finishing the build", 89, 100 },
+};
+struct SetupView { std::wstring label, last; int percent = 0; };
+static SetupView readSetup(const std::string &log, const std::string &ninja) {
+    const SetupStep *step = kSetupSteps;
+    SetupView view;
+    std::string line;
+    for (std::istringstream in(log); std::getline(in, line);) {
+        while (!line.empty() && (line.back() == '\r' || line.back() == ' ')) line.pop_back();
+        if (line.empty()) continue;
+        view.last = widen(line);
+        for (const SetupStep &s : kSetupSteps)
+            if (*s.mark && line.rfind(s.mark, 0) == 0) step = &s;
+    }
+    view.label = step->label;
+    view.percent = step->from;
+    int done = 0, all = 0, n = 0, m = 0;
+    for (std::istringstream in(ninja); std::getline(in, line);)
+        if (std::sscanf(line.c_str(), "[%d/%d]", &n, &m) == 2) { done = n; all = m; }
+    if (done < all) {  // a full count can be the one of the step before
+        view.percent += (step->to - step->from) * done / all;
+        view.label += L"  (" + std::to_wstring(done) + L" of " + std::to_wstring(all) + L")";
+    }
+    return view;
+}
+static std::string readFile(const std::wstring &path) {  // the build has it open
+    const HANDLE f = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, 0, nullptr);
+    if (f == INVALID_HANDLE_VALUE) return "";
+    std::string text;
+    char part[4096];
+    for (DWORD got = 0; ReadFile(f, part, sizeof part, &got, nullptr) && got;) text.append(part, got);
+    CloseHandle(f);
+    return text;
+}
+static std::string compilerCount(ULONGLONG since) {  // the newest ninja.log of the toolkit's build folders that this build wrote
+    const std::wstring root = g_base + L"\\ps2-native-recomp\\build\\";
+    std::wstring newest;
+    WIN32_FIND_DATAW dir{};
+    const HANDLE h = FindFirstFileW((root + L"*").c_str(), &dir);
+    if (h == INVALID_HANDLE_VALUE) return "";
+    do {
+        const std::wstring path = root + dir.cFileName + L"\\ninja.log";
+        WIN32_FILE_ATTRIBUTE_DATA file{};
+        if (!GetFileAttributesExW(path.c_str(), GetFileExInfoStandard, &file)) continue;
+        const ULONGLONG written = (ULONGLONG)file.ftLastWriteTime.dwHighDateTime << 32 | file.ftLastWriteTime.dwLowDateTime;
+        if (written >= since) { since = written; newest = path; }
+    } while (FindNextFileW(h, &dir));
+    FindClose(h);
+    return newest.empty() ? "" : readFile(newest);
+}
+static std::wstring setupLog() { return g_base + L"\\build\\setup.log"; }
+static std::wstring gameExe() { return g_base + L"\\ps2-native-recomp\\build\\native-bouncer\\ps2run.exe"; }
+static HANDLE g_setup = nullptr, g_setupJob = nullptr;  // the running build, and the job that ends all of it with the launcher
+static ULONGLONG g_setupStart = 0, g_setupFileTime = 0;
+static SetupView g_setupView;
+static bool g_setupFailed = false;
+
+static std::wstring findBash() {
+    for (const wchar_t *place : { L"%ProgramFiles%\\Git\\bin\\bash.exe", L"%ProgramFiles(x86)%\\Git\\bin\\bash.exe", L"%LOCALAPPDATA%\\Programs\\Git\\bin\\bash.exe" }) {
+        wchar_t path[MAX_PATH];
+        if (ExpandEnvironmentStringsW(place, path, MAX_PATH) && exists(path)) return path;
+    }
+    wchar_t path[MAX_PATH];
+    return SearchPathW(nullptr, L"bash.exe", nullptr, MAX_PATH, path, nullptr) ? path : L"";
+}
+static bool startSetup(const std::wstring &disc) {
+    if (g_setup) return true;
+    const std::wstring bash = findBash();
+    if (bash.empty()) {
+        MessageBoxW(g_hwnd, L"Git Bash was not found. Install Git for Windows, then try again.", L"The Bouncer - Recompiled", MB_ICONWARNING);
+        return false;
+    }
+    CreateDirectoryW((g_base + L"\\build").c_str(), nullptr);
+    SECURITY_ATTRIBUTES inherit{ sizeof inherit, nullptr, TRUE };
+    const HANDLE log = CreateFileW(setupLog().c_str(), GENERIC_WRITE, FILE_SHARE_READ, &inherit, CREATE_ALWAYS, 0, nullptr);
+    const HANDLE none = CreateFileW(L"NUL", GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, &inherit, OPEN_EXISTING, 0, nullptr);
+    STARTUPINFOW si{}; si.cb = sizeof si; si.dwFlags = STARTF_USESTDHANDLES; si.hStdInput = none; si.hStdOutput = si.hStdError = log;
+    PROCESS_INFORMATION pi{};
+    std::wstring cmd = L"\"" + bash + L"\" tools/build.sh --game \"" + disc + L"\"";
+    g_setupJob = CreateJobObjectW(nullptr, nullptr);
+    JOBOBJECT_EXTENDED_LIMIT_INFORMATION limit{};
+    limit.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+    SetInformationJobObject(g_setupJob, JobObjectExtendedLimitInformation, &limit, sizeof limit);
+    const bool ok = log != INVALID_HANDLE_VALUE &&
+                    CreateProcessW(bash.c_str(), cmd.data(), nullptr, nullptr, TRUE, CREATE_NO_WINDOW | CREATE_SUSPENDED, nullptr, g_base.c_str(), &si, &pi);
+    if (log != INVALID_HANDLE_VALUE) CloseHandle(log);
+    CloseHandle(none);
+    if (!ok) {
+        CloseHandle(g_setupJob); g_setupJob = nullptr;
+        MessageBoxW(g_hwnd, L"The build could not be started.", L"The Bouncer - Recompiled", MB_ICONERROR);
+        return false;
+    }
+    AssignProcessToJobObject(g_setupJob, pi.hProcess);
+    ResumeThread(pi.hThread);
+    CloseHandle(pi.hThread);
+    g_setup = pi.hProcess;
+    g_setupStart = GetTickCount64();
+    FILETIME now; GetSystemTimeAsFileTime(&now);
+    g_setupFileTime = (ULONGLONG)now.dwHighDateTime << 32 | now.dwLowDateTime;
+    g_setupFailed = g_settings = false;
+    g_setupView = readSetup("", "");
+    g_focus = 2;  // QUIT, the only button meanwhile
+    InvalidateRect(g_hwnd, nullptr, FALSE);
+    return true;
+}
+static void pollSetup() {
+    if (!g_setup) return;
+    static int calls = 0;  // the timer is for the pad; twice a second is enough here
+    if (++calls % 12) return;
+    const bool ended = WaitForSingleObject(g_setup, 0) == WAIT_OBJECT_0;
+    const SetupView now = readSetup(readFile(setupLog()), compilerCount(g_setupFileTime));
+    const int before = g_setupView.percent;
+    g_setupView = now;
+    g_setupView.percent = std::max(before, now.percent);  // a log of an earlier build, or a second round of compiling, does not take it back
+    if (ended) {
+        DWORD code = 1;
+        GetExitCodeProcess(g_setup, &code);
+        CloseHandle(g_setup); CloseHandle(g_setupJob);
+        g_setup = g_setupJob = nullptr;
+        g_setupFailed = code != 0 || !exists(gameExe());
+        if (!g_setupFailed && !g_discOk && exists(defaultDisc())) { g_disc = defaultDisc(); saveIni(); }  // it came in an archive
+        refreshDiscStatus();
+        g_focus = 0;
+        MessageBeep(g_setupFailed ? MB_ICONWARNING : MB_OK);
+    }
+    InvalidateRect(g_hwnd, nullptr, FALSE);
+}
+static bool mayClose() {
+    return !g_setup || MessageBoxW(g_hwnd, L"The game is still being built. Stop it?\n\nThe next start goes on from here.", L"The Bouncer - Recompiled", MB_YESNO | MB_ICONQUESTION) == IDYES;
+}
+
 static bool launchGame() {
-    std::wstring exe = g_base + L"\\ps2-native-recomp\\build\\native-bouncer\\ps2run.exe";
+    if (g_setup) return false;
+    const std::wstring exe = gameExe();
     if (!exists(exe)) {
-        MessageBoxW(g_hwnd, L"The game has not been built yet.\n\nDouble-click Play.cmd with your own The Bouncer (USA) disc, or run tools/build.sh in Git Bash, then open this launcher again.", L"The Bouncer - Recompiled", MB_ICONINFORMATION);
+        if (!g_discOk) pickDisc();
+        if (g_discOk) return startSetup(g_disc);
+        MessageBoxW(g_hwnd, (g_discStatus + L"\n\nThe game is built from your own The Bouncer (USA, SLUS-20069) disc. Pick its .iso, or drop a .zip or .7z archive on Play.cmd.").c_str(), L"The Bouncer - Recompiled", MB_ICONWARNING);
         return false;
     }
     refreshDiscStatus();
@@ -337,6 +485,7 @@ static void layout() {
 }
 static int hit(POINT p, bool settings) {
     if (!settings) {
+        if (g_setup) return PtInRect(&g_quitRc, p) ? 2 : -1;
         if (PtInRect(&g_playRc, p)) return 0; if (PtInRect(&g_setRc, p)) return 1; if (PtInRect(&g_quitRc, p)) return 2;
     } else {
         for (int i = 0; i < 2; ++i) if (PtInRect(&g_optRc[i], p)) return 10 + i;
@@ -408,13 +557,32 @@ static void draw(Graphics &g) {
             roundRect(g, Rect(rc.left, rc.top, rc.right - rc.left, rc.bottom - rc.top), 6, b, p);
             centered(g, label, rc, primary ? 20 : 16, primary ? Color(255, 255, 255, 255) : Color(255, 226, 232, 242), FontStyleBold);
         };
-        button(g_playRc, L"PLAY", true, 0); button(g_setRc, L"SETTINGS", false, 1); button(g_quitRc, L"QUIT", false, 2);
+        if (g_setup) {
+            text(g, L"Building the game from your disc", 600, 236, 17, Color(255, 226, 232, 242), FontStyleBold);
+            SolidBrush back(Color(255, 26, 35, 52)), bar(Color(255, 196, 36, 48));
+            g.FillRectangle(&back, 600, 270, 364, 14);
+            g.FillRectangle(&bar, 600, 270, 364 * g_setupView.percent / 100, 14);
+            const ULONGLONG seconds = (GetTickCount64() - g_setupStart) / 1000;
+            wchar_t time[64];
+            swprintf(time, 64, L"%d %%  -  %llu:%02llu", g_setupView.percent, (unsigned long long)(seconds / 60), (unsigned long long)(seconds % 60));
+            text(g, g_setupView.label.c_str(), 600, 294, 14, Color(255, 190, 200, 214));
+            text(g, time, 600, 316, 14, Color(255, 190, 200, 214));
+            text(g, L"This is needed once and takes some minutes.", 600, 346, 12, Color(255, 120, 136, 160));
+        } else {
+            button(g_playRc, exists(gameExe()) ? L"PLAY" : L"BUILD THE GAME", true, 0); button(g_setRc, L"SETTINGS", false, 1);
+            if (g_setupFailed) {
+                text(g, L"The build failed. Details: build\\setup.log", 600, 172, 14, Color(255, 255, 130, 130), FontStyleBold);
+                text(g, g_setupView.last.substr(0, 60).c_str(), 600, 196, 12, Color(255, 190, 200, 214));
+                text(g, L"Press the button to try again.", 600, 216, 12, Color(255, 120, 136, 160));
+            }
+        }
+        button(g_quitRc, L"QUIT", false, 2);
         text(g, L"Disc", 600, 482, 13, Color(255, 120, 136, 160), FontStyleBold);
         std::wstring d = g_disc; if (d.size() > 48) d = L"..." + d.substr(d.size() - 45);
         text(g, d.c_str(), 600, 500, 12, Color(255, 190, 200, 214));
         text(g, g_discStatus.c_str(), 600, 519, 12, g_discOk ? Color(255, 120, 240, 180) : Color(255, 255, 130, 130), FontStyleBold);
         text(g, L"Memory card: games\\bouncer\\bouncer.ps2", 600, 544, 12, Color(255, 120, 136, 160));
-        text(g, L"Enter / click PLAY to start  -  S settings  -  Esc quit", 600, 582, 12, Color(255, 92, 108, 132));
+        if (!g_setup) text(g, L"Enter / click PLAY to start  -  S settings  -  Esc quit", 600, 582, 12, Color(255, 92, 108, 132));
     } else {
         text(g, L"SETTINGS", 600, 118, 26, Color(255, 232, 236, 242), FontStyleBold, L"Bahnschrift");
         text(g, L"Display", 600, 170, 13, Color(255, 196, 36, 48), FontStyleBold);
@@ -460,7 +628,7 @@ static void activate(int n) {
     if (!g_settings) {
         if (n == 0) launchGame();
         else if (n == 1) { g_settings = true; g_focus = 0; InvalidateRect(g_hwnd, nullptr, FALSE); }
-        else if (n == 2) PostQuitMessage(0);
+        else if (n == 2) PostMessageW(g_hwnd, WM_CLOSE, 0, 0);
         return;
     }
     if (n == 0) { g_fullscreen = !g_fullscreen; saveIni(); }
@@ -478,6 +646,7 @@ static void pad_poll() {
     static const auto getState = xinput ? reinterpret_cast<DWORD (WINAPI *)(DWORD, XINPUT_STATE *)>(GetProcAddress(xinput, "XInputGetState")) : nullptr;
     XINPUT_STATE xs{}; if (!getState || getState(0, &xs) != ERROR_SUCCESS) return;
     WORD b = xs.Gamepad.wButtons, pressed = b & ~g_padPrev; g_padPrev = b;
+    if (g_setup) pressed &= XINPUT_GAMEPAD_A | XINPUT_GAMEPAD_B;
     if (!pressed) return;
     int top = g_settings ? 5 : 2;
     if (pressed & XINPUT_GAMEPAD_DPAD_UP) { g_focus = g_focus == 0 ? top : g_focus - 1; InvalidateRect(g_hwnd, nullptr, FALSE); }
@@ -485,7 +654,7 @@ static void pad_poll() {
     if (pressed & XINPUT_GAMEPAD_DPAD_LEFT) adjust(-1);
     if (pressed & XINPUT_GAMEPAD_DPAD_RIGHT) adjust(1);
     if (pressed & XINPUT_GAMEPAD_A) activate(g_focus);
-    if (pressed & XINPUT_GAMEPAD_B) { if (g_settings) { g_settings = false; g_focus = 0; InvalidateRect(g_hwnd, nullptr, FALSE); } else PostQuitMessage(0); }
+    if (pressed & XINPUT_GAMEPAD_B) { if (g_settings) { g_settings = false; g_focus = 0; InvalidateRect(g_hwnd, nullptr, FALSE); } else PostMessageW(g_hwnd, WM_CLOSE, 0, 0); }
 }
 static LRESULT CALLBACK proc(HWND h, UINT m, WPARAM w, LPARAM l) {
     switch (m) {
@@ -495,13 +664,13 @@ static LRESULT CALLBACK proc(HWND h, UINT m, WPARAM w, LPARAM l) {
         if (exists(g_art)) g_artBmp = new Bitmap(g_art.c_str());
         SetTimer(h, 1, 40, nullptr);
         return 0; }
-    case WM_TIMER: pad_poll(); return 0;
+    case WM_TIMER: pad_poll(); pollSetup(); return 0;
     case WM_MOUSEMOVE: { POINT p{ LOWORD(l), HIWORD(l) }; int n = hit(p, g_settings); if (n != g_hover) { g_hover = n; InvalidateRect(h, nullptr, FALSE); } return 0; }
     case WM_LBUTTONUP: {
         POINT p{ LOWORD(l), HIWORD(l) }; int n = hit(p, g_settings);
         if (!g_settings) {
             if (n == 0) launchGame(); else if (n == 1) { g_settings = true; g_focus = 0; InvalidateRect(h, nullptr, FALSE); }
-            else if (n == 2) PostQuitMessage(0);
+            else if (n == 2) PostMessageW(g_hwnd, WM_CLOSE, 0, 0);
         } else {
             if (n == 10) { g_fullscreen = !g_fullscreen; saveIni(); }
             else if (n == 11) { g_wide = !g_wide; saveIni(); }
@@ -514,7 +683,8 @@ static LRESULT CALLBACK proc(HWND h, UINT m, WPARAM w, LPARAM l) {
         return 0; }
     case WM_KEYDOWN: {
         int top = g_settings ? 5 : 2;
-        if (w == VK_ESCAPE) { if (g_settings) { g_settings = false; g_focus = 0; InvalidateRect(h, nullptr, FALSE); } else PostQuitMessage(0); }
+        if (g_setup && w != VK_ESCAPE && w != VK_RETURN) return 0;
+        if (w == VK_ESCAPE) { if (g_settings) { g_settings = false; g_focus = 0; InvalidateRect(h, nullptr, FALSE); } else PostMessageW(g_hwnd, WM_CLOSE, 0, 0); }
         else if (w == VK_RETURN) activate(g_focus);
         else if (w == 'S') { g_settings = !g_settings; g_focus = 0; InvalidateRect(h, nullptr, FALSE); }
         else if (w == VK_UP) { g_focus = g_focus == 0 ? top : g_focus - 1; InvalidateRect(h, nullptr, FALSE); }
@@ -529,6 +699,7 @@ static LRESULT CALLBACK proc(HWND h, UINT m, WPARAM w, LPARAM l) {
         g.SetSmoothingMode(SmoothingModeAntiAlias); g.SetTextRenderingHint(TextRenderingHintAntiAliasGridFit); g.SetInterpolationMode(InterpolationModeHighQualityBicubic);
         draw(g); screen.DrawImage(&buf, 0, 0);
         EndPaint(h, &ps); return 0; }
+    case WM_CLOSE: if (mayClose()) DestroyWindow(h); return 0;
     case WM_DESTROY: PostQuitMessage(0); return 0;
     }
     return DefWindowProcW(h, m, w, l);
@@ -574,9 +745,24 @@ static bool run_selftest(const std::wstring &reportPath) {
     _wremove(iso);
     ok = ok && validateDisc(L"missing.iso").find(L"not found") != std::wstring::npos;
     ok = ok && validateDisc(L"archive.zip").find(L"Play.cmd") != std::wstring::npos;
+    // settings in a folder with an accent
+    const std::wstring folder = std::wstring(tmp) + L"bouncer selftest \u00e9", ini = folder + L"\\keys.ini";
+    CreateDirectoryW(folder.c_str(), nullptr);
+    writeKeysKeyValue(ini, "scale", "2");
+    const bool accent = readFile(ini).find("scale = 2") != std::string::npos;
+    DeleteFileW(ini.c_str());
+    RemoveDirectoryW(folder.c_str());
+    ok = ok && accent;
+    // the progress of a build: the last step that began, moved on by the compiler's count; the count is ignored when there is none
+    const SetupView begin = readSetup("", ""), disc = readSetup("patches applied\n== [1/6] disc\r\ncopying\n", "");
+    const SetupView half = readSetup("== [1/6] disc\n== [4/6] exploring\nruntime: built 63 files\n", "[1/10] a\nninja: x\n[5/10] b\n"), full = readSetup("== [6/6] builds\nDone.\n", "[3/3] c\n");
+    const int from = kSetupSteps[5].from, to = kSetupSteps[5].to;
+    const bool progress = begin.percent == 0 && disc.label == kSetupSteps[1].label && disc.last == L"copying" && disc.percent == kSetupSteps[1].from &&
+                          half.percent == (from + to) / 2 && half.label.find(L"(5 of 10)") != std::wstring::npos && full.percent == kSetupSteps[7].from && full.last == L"Done.";
+    ok = ok && progress;
     std::string out = std::string("selftest ") + (ok ? "ok" : "FAILED") + "\nverified_case: " + narrow(good) +
-        "\nwrong_serial_case: " + narrow(wrong) + "\n";
-    std::ofstream f(narrow(reportPath), std::ios::trunc);
+        "\nwrong_serial_case: " + narrow(wrong) + "\naccent_case: " + (accent ? "ok" : "FAILED") + "\nprogress_case: " + (progress ? "ok" : "FAILED") + "\n";
+    std::ofstream f(std::filesystem::path(reportPath), std::ios::trunc);
     f << out;
     return ok;
 }
@@ -589,6 +775,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmdLine, int show) {
         if (setCtx) setCtx(reinterpret_cast<HANDLE>(-4)); else SetProcessDPIAware();
     }
     g_inst = inst; g_base = exeDir();
+    std::wstring setupDisc;
     if (cmdLine) {
         int argc = 0;
         PWSTR *argv = CommandLineToArgvW(cmdLine, &argc);
@@ -600,9 +787,10 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmdLine, int show) {
                     LocalFree(argv);
                     return ok ? 0 : 1;
                 }
+                if (wcscmp(argv[i], L"--setup") == 0 && i + 1 < argc) setupDisc = argv[++i];
                 if (wcscmp(argv[i], L"--check-disc") == 0 && i + 2 < argc) {
                     std::wstring status = validateDisc(argv[i + 1]);
-                    std::ofstream f(narrow(argv[i + 2]), std::ios::trunc);
+                    std::ofstream f(std::filesystem::path(argv[i + 2]), std::ios::trunc);
                     f << narrow(status) << "\n";
                     bool ok = status.rfind(L"Verified:", 0) == 0;
                     LocalFree(argv);
@@ -633,6 +821,11 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmdLine, int show) {
     HWND hwnd = CreateWindowW(wc.lpszClassName, L"The Bouncer — Recompiled Launcher", style, (GetSystemMetrics(SM_CXSCREEN) - (r.right - r.left)) / 2,
         (GetSystemMetrics(SM_CYSCREEN) - (r.bottom - r.top)) / 2, r.right - r.left, r.bottom - r.top, nullptr, nullptr, inst, nullptr);
     ShowWindow(hwnd, show); UpdateWindow(hwnd);
+    if (!setupDisc.empty()) {  // Play.cmd --setup; an archive is checked by the build
+        if (!endsWithArchive(setupDisc)) { g_disc = setupDisc; refreshDiscStatus(); }
+        if (g_discOk || endsWithArchive(setupDisc)) startSetup(setupDisc);
+        if (g_discOk) saveIni();
+    }
     MSG msg; while (GetMessageW(&msg, nullptr, 0, 0) > 0) { TranslateMessage(&msg); DispatchMessageW(&msg); }
     delete g_artBmp; GdiplusShutdown(g_gdiplusToken); return 0;
 }

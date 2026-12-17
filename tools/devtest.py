@@ -9,6 +9,10 @@
                                        --versus: from a scene where start opens the game's Pause menu 1, 2, 3 and 3; --select: the story's
                                        character selection; --japanese: with Japanese menus,
                                        not with --boot)
+  python tools/devtest.py upscalers [<part of a name>] ...
+                                       pictures of every output upscaler at 720p to 4K, 3440x1440 and 16:9, in the title, a menu and a fight
+  python tools/devtest.py setup [<disc>]
+                                       a first build from a clean clone in the temp folder, through Play.cmd and the launcher (minutes; downloads)
   python tools/devtest.py window       a visible window for a person: starts in the Options screen, with its own card and keys.ini,
                                        both kept for the next run
 
@@ -22,6 +26,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -145,17 +150,18 @@ def scene_state(scene="options"):
 
 class Window:
     """The game in a real window on the hidden desktop, from a scene on, driven with keys. Use with "with"."""
-    KEYS = {"left": 0x25, "up": 0x26, "right": 0x27, "down": 0x28, "enter": 0x0D, "e": 0x45, "k": 0x4B, "esc": 0x1B, "tab": 0x09, "f2": 0x71}
+    KEYS = {"left": 0x25, "up": 0x26, "right": 0x27, "down": 0x28, "enter": 0x0D, "e": 0x45, "k": 0x4B, "esc": 0x1B, "tab": 0x09, "f1": 0x70, "f2": 0x71}
 
-    def __init__(self, name, keys, scene="options"):
+    def __init__(self, name, keys, scene="options", *extra, **more):
+        """extra: arguments for the game; more: variables for its environment."""
         hidden_desktop.move_thread_there()
         state, card, self.log = scene_state(scene), WORK / "cards" / f"{name}.ps2", WORK / f"{name}.log"
         shutil.copy(CARD, card)
         env = {k: v for k, v in os.environ.items() if not k.startswith("PS2_") or k == "PS2_PAD_LOG"}
         # no sound, and no pad: the player may be using it in another game
-        env.update(SDL_AUDIODRIVER="dummy", PS2_KEYS=str(keys), SDL_XINPUT_ENABLED="0", SDL_DIRECTINPUT_ENABLED="0", SDL_JOYSTICK_HIDAPI="0", SDL_JOYSTICK_RAWINPUT="0")
+        env.update(SDL_AUDIODRIVER="dummy", PS2_KEYS=str(keys), SDL_XINPUT_ENABLED="0", SDL_DIRECTINPUT_ENABLED="0", SDL_JOYSTICK_HIDAPI="0", SDL_JOYSTICK_RAWINPUT="0", **more)
         with open(self.log, "wb") as out:
-            self.process = hidden_desktop.Process(game_args(card) + ["--window", "--load-state", state], KIT, env, out)
+            self.process = hidden_desktop.Process(game_args(card) + ["--window", "--load-state", state, *extra], KIT, env, out)
 
     def __enter__(self):
         if not self.wait("[state] loaded", 60):
@@ -479,6 +485,11 @@ def check():
         print("     brightness " + " ".join(f"{n:.0f}" for n in (playing, paused, still, clicked, again, back)))
         expect("Esc and EXIT pause and resume the fight", [n * 1.5 < playing for n in (paused, still, clicked, again, back)], [True, True, False, True, False])
 
+    up = upscaler_pictures("fight", "3840x2160")
+    (most, pixels), *same = (beside_menu(up[x], up[y]) for x, y in (("off", "auto"), ("auto", "spatial"), ("off", "sharp"), ("off", "off_again")))
+    print(f"     upscaler Auto against Off in a fight at 4K: up to {most} of 255, {pixels} pixels over 8")
+    expect("at 4K the upscaler changes the picture of a fight, and the bars beside it stay black", [most > 20, same, max(map(bars, up.values()))], [True, [(0, 0)] * 3, 0])
+
     # Square in a menu is Tab or the middle mouse button: the gauge of Test sensitivity fills, and the story's character selection shows its EXTRA SKILLS
     with Window("square_window", keys) as w:
         w.press("enter", "enter", then=1.5)
@@ -535,6 +546,90 @@ def shot(name, frames, *presses):
     print(SHOTS / f"{name}.png")
 
 
+def upscaler_pictures(scene, size, scale=2, wide=False):
+    """Every output upscaler on the same picture of the game, which the F1 menu holds still; saved as shots/window_up_<scene>_<size>_<scale>x_<upscaler>.png."""
+    name, keys = f"up_{scene}_{size}_{scale}x" + "_wide" * wide, WORK / "upscalers.ini"
+    keys.write_text(f"scale = {scale}\nupscaler = off\n", encoding="utf-8")
+    shots = {}
+    with Window("upscalers", keys, scene, *["--widescreen"] * wide, PS2_WINDOW_SIZE=size) as w:
+        w.press("f1", *["down"] * 4, then=0.2)
+        for mode in ("off", "auto", "spatial", "sharp", "off_again"):
+            time.sleep(0.5)
+            if saved(keys, ["upscaler"])["upscaler"] != mode.split("_")[0]:
+                sys.exit(f"devtest: {name} is not at {mode}")
+            shots[mode] = w.picture(f"{name}_{mode}")
+            w.press("right")
+    return shots
+
+
+def beside_menu(x, y):
+    """The largest difference of two pictures above and below the F1 menu, of 255, and how many pixels differ by more than 8."""
+    w, h = x.size
+    both = [ImageChops.difference(x.crop(box), y.crop(box)).convert("L").histogram() for box in ((0, 0, w, h * 18 // 100), (0, h * 82 // 100, w, h))]
+    return max(i for part in both for i, n in enumerate(part) if n), sum(sum(part[9:]) for part in both)
+
+
+def bars(image):
+    """The brightest value in the bars beside a 4:3 picture, in the top and bottom tenth: at 1440 lines the F1 menu is wider than the picture."""
+    w, h = image.size
+    x = (w - h * 4 // 3) // 2
+    return max(high for left in (0, w - x) for top in (0, h - h // 10) for _, high in image.crop((left, top, left + x, top + h // 10)).getextrema())
+
+
+def upscalers(*only):
+    for scene in ("title", "options", "fight"):
+        for size, scale, wide in (("1280x720", 1, False), ("1280x720", 2, False), ("1920x1080", 2, False), ("2560x1440", 2, False), ("3440x1440", 2, False), ("3840x2160", 2, False),
+                                  ("1920x1080", 2, True)):
+            name = f"{scene}_{size}_{scale}x" + "_wide" * wide
+            if only and not any(o in name for o in only):
+                continue
+            shots = upscaler_pictures(scene, size, scale, wide)
+            print(name, "largest difference from Off and pixels over 8:", {m: beside_menu(shots["off"], p) for m, p in shots.items() if m != "off"},
+                  "" if wide else f"side bars {max(map(bars, shots.values()))}", flush=True)
+
+
+def setup(disc=str(GAME / "disc.iso")):
+    """Play.cmd and the launcher on the hidden desktop, from a clean clone (with the edits of this folder) to a built game."""
+    clone = Path(tempfile.mkdtemp(prefix="bouncer clone é's "))
+    subprocess.run(["git", "clone", "-q", str(ROOT), str(clone)], check=True)
+    for name in subprocess.run(["git", "diff", "--name-only", "--ignore-submodules", "HEAD"], cwd=ROOT, check=True, capture_output=True, text=True).stdout.split():
+        shutil.copy(ROOT / name, clone / name)
+    hidden_desktop.move_thread_there()
+    start, window = time.time(), None
+    with open(WORK / "setup_console.log", "wb") as out:
+        play = hidden_desktop.Process([os.environ["COMSPEC"], "/c", clone / "Play.cmd", disc], clone, dict(os.environ), out)
+        while not window and time.time() - start < 1200:
+            time.sleep(1)
+            window = hidden_desktop.u32.FindWindowW("TheBouncerRecompLauncher", None)
+            if play.poll():
+                break
+    if not window:
+        sys.exit(f"devtest: Play.cmd opened no launcher, see {WORK / 'setup_console.log'}")
+    print(f"{time.time() - start:.0f} s: the launcher is open, in {clone}", flush=True)
+    log, steps, n = clone / "build/setup.log", {}, 0
+    while time.time() - start < 2400:
+        text = log.read_text(encoding="utf-8", errors="replace") if log.exists() else ""
+        for line in text.splitlines():
+            if line.startswith("== [") and line not in steps:
+                steps[line] = round(time.time() - start)
+                print(f"{steps[line]} s: {line}", flush=True)
+        ended = "Done. Run the built game" in text
+        w, h, data = hidden_desktop.picture(window)
+        SHOTS.mkdir(parents=True, exist_ok=True)
+        Image.frombuffer("RGB", (w, h), data, "raw", "BGRX", 0, 1).save(SHOTS / f"setup_{n:02}.png")
+        n += 1
+        if ended:
+            break
+        time.sleep(10)
+    time.sleep(3)
+    w, h, data = hidden_desktop.picture(window)
+    Image.frombuffer("RGB", (w, h), data, "raw", "BGRX", 0, 1).save(SHOTS / "setup_end.png")
+    hidden_desktop.u32.PostMessageW(window, 0x10, 0, 0)
+    built = (clone / "ps2-native-recomp/build/native-bouncer/ps2run.exe").exists() and (clone / "launcher.ini").exists()
+    print(f"{time.time() - start:.0f} s: {'the game is built and the disc is remembered' if built else 'NO GAME, or no launcher.ini'}; pictures in {SHOTS}/setup_*.png; delete {clone} when done")
+    return 0 if built else 1
+
+
 def build():
     portable = KIT / "tools/portable"
     path = os.pathsep.join([os.environ["PATH"], *(str(portable / p) for p in ("llvm-mingw/bin", "cmake/bin", "ninja", "python"))])
@@ -562,7 +657,7 @@ def window():
 
 
 if __name__ == "__main__":
-    commands = {"build": build, "check": check, "shot": shot, "window": window}
+    commands = {"build": build, "check": check, "shot": shot, "upscalers": upscalers, "setup": setup, "window": window}
     if len(sys.argv) < 2 or sys.argv[1] not in commands or (sys.argv[1] == "shot" and len(sys.argv) < 4):
         sys.exit(__doc__)
     WORK.mkdir(parents=True, exist_ok=True)

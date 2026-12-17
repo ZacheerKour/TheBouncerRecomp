@@ -80,14 +80,14 @@ it.
 - PC Settings has a `PC SETTINGS` tile on the game's Options page (Down from
   the bottom row, Cross/Enter opens it) and the F1 fallback, the page is
   drawn by the game. The pause menu entry is not made yet.
-- `Play.cmd` is the one-file setup/build wrapper; the launcher itself has no
-  in-window setup/progress UI and has not been tested on a clean clone yet.
+- `Play.cmd` gets the tools and builds the launcher; the launcher then builds the
+  game and shows the progress. Run by a script on a clean clone, not by a person.
 - Real-time 60 fps pacing: Auto/1x/2x hold 60 on the reference GPU, but fixed
   4x still fails; heavier scenes are still being measured.
 - Scripted save-resume now passes with a story save (`Bar - "Fate"`), but
   audio output, a clean-clone build and a human play-through have not been
   verified.
-- Widescreen is exposed as a flag but not verified on HUD/menus/movies.
+- Widescreen only stretches the 4:3 picture to 16:9.
 - The gamepad launcher path has not been tested with a physical pad.
 
 ## What has only been tested by script

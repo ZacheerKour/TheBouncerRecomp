@@ -45,16 +45,16 @@ handoff; keep it under two pages. Open work is in beads (`bd ready`), not here.
 - Where the Pause menus are used: 1 story fights, 2 (SKIP) story movies, 3 Survival and Versus.
 - Layout units are not picture lines: picture y = layout y * 11 / 12 - 3, of 448.
 
-## Goals (2026-12-16; full evidence in `PORT_GOALS.md`)
+## Goals (2026-12-17; full evidence in `PORT_GOALS.md`)
 
 | Goal | Status | Next gap |
 |---|---|---|
-| G1 60 fps | Auto, 1x and 2x hold 59.9 to 60.3 fps in the first brawl (RTX 4070 SUPER); 4x is 19 fps | `bouncer-boq` (the cause is known: the game's full-screen blur and glow passes); a heavier scene |
-| G2 Settings menu | Scripted work done: all 7 pages, rebinding, mouse, device prompts in Options, all Pause menus (English and Japanese) and the game's other menus (English); `devtest.py check` 42/42 | a person playing with it (`bouncer-c3t`) |
-| G3 Launcher | Partial | setup progress in the launcher |
+| G1 60 fps | Fail: the first brawl, Versus and the station hold 59.3 to 59.8 fps on Auto, the train roof fight (frame 89400) 50 fps, GPU-bound even at 1x (RTX 4070 SUPER, hidden desktop); 4x is 19 fps | `bouncer-f1m`, then `bouncer-boq` |
+| G2 Settings menu | Scripted work done: all 7 pages, rebinding, mouse, device prompts in Options, all Pause menus (English and Japanese) and the game's other menus (English); `devtest.py check` 43/43 | a person playing with it (`bouncer-c3t`) |
+| G3 Launcher | Partial: `Play.cmd` builds the launcher, which builds the game and shows the progress; run by script from a clean clone (`devtest.py setup`) | a person clicks through it (`bouncer-c3t`) |
 | G4 Playtest-ready | Partial: a clean clone builds with only Git and Python on the PC, in a folder with a space, accent and apostrophe, and runs; save, quit, load and play on works by script; no person has played it | `bouncer-c3t` |
 | G5 GitHub-ready | Partial: GitHub still serves the old commits by id | `bouncer-dd3` (owner) |
-| G6 Upscaling | Partial: Auto and Spatial are edge-directed (FSR 1 EASU) and differ from Off with the default look | compare at 720p, 1080p and 4K, and 16:9 (`UPSCALING_PLAN.md`) |
+| G6 Upscaling | Partial: Auto and Spatial are edge-directed (FSR 1 EASU); compared with Off and Sharp at 720p to 4K and 16:9: no seams, halos or wrong bars | movies and motion (a person); 60 fps depends on G1 |
 
 ## Decisions by the owner
 
@@ -100,6 +100,9 @@ handoff; keep it under two pages. Open work is in beads (`bd ready`), not here.
   `--select` is the story's character selection, `--title` the title. `--fight`, `--movie`, `--survival` and `--versus` start in play, where `start` opens the Pause menu:
   `shot p "100" --fight 20:start 50:down 65:cross`. `--japanese` has the game's menus in Japanese.
 - The fight checks need `work/g1_brawl.state`, which is ignored and only on this computer.
+- `python tools/devtest.py upscalers [part of a name]`: every upscaler on one held picture, 720p to 4K. `setup [disc]`: a first build from a clean clone in the temp folder, through `Play.cmd` and the launcher (3 minutes).
+- `python tools/play_on.py <state> <frame> <to frame>` plays the story on by itself (headless) and leaves pictures and states; that is how to reach later scenes.
+- `python tools/rtbench.py --hidden ...` measures on the hidden desktop, with pictures at the start and the end. Without `--hidden` it opens a window: ask first.
 - `python tools/devtest.py window` is a visible window for a person. Ask the owner first.
 - After changing `probes.txt`: copy it to `ps2-native-recomp/games/bouncer/`, then run
   `bash scripts/port.sh bouncer games/bouncer/disc.iso --native-only --no-explore` in the
@@ -139,16 +142,19 @@ handoff; keep it under two pages. Open work is in beads (`bd ready`), not here.
   wrong. Headless speed is not a frame rate.
 - Auto scale starting at 4x: each live change recompiled the shaders (1.3 s). It starts at
   2x now and drops to 1x only when 20 of 30 frames are late.
+- `work/g1_story_73600.state` is the end of the station fight: Points Exchange after about 15 s.
 - More about speed and saves: end of `PORT_GOALS.md`.
 
 ## Next step
 
-`bouncer-3ie`, `bouncer-b8r` and `bouncer-61c` are closed, and the build half of `bouncer-c3t` is done. Everything up to 716fab1 is on the public `main`
-(2026-12-17), and the GitHub workflow is green for the first time (run 50089860495). Ask before the next push.
-What is left needs the owner or a person:
+Closed on 2026-12-17: `bouncer-961` (upscaler pictures), `bouncer-oiq` (first build in the launcher), `bouncer-4kj` (heavier scene: found and measured).
+Public `origin/main` is at 716fab1; what came after is local only. Ask before the next push.
+Next without a person: `bouncer-f1m`, the train roof fight at 50 fps. First find out why Auto fell to 1x in every scene on the hidden desktop, the first
+brawl included (the card's clock in the first second? the desktop?); then `PS2_GPU_PROFILE` on the train scene at 1x and 2x to see which passes cost the time.
+It may be the blur and glow chain of `bouncer-boq`, and one fix for both.
+Waiting for the owner or a person:
 1. `bouncer-c3t`: the playtest (`docs/PLAYTEST.md`), with sound, feel, a real pad, and clicking through `Play.cmd` and the launcher.
-2. `bouncer-boq`: 4x at 19 fps. Either the owner says 3x and 4x may stay offered below 60 fps, or the toolkit's rasteriser has to draw the game's
-   full-screen blur and glow passes at 2x (`PERF_BASELINE.md`, "Where fixed 4x spends its time"): a project of its own.
-3. `bouncer-dd3`: the history is rewritten and pushed (2026-12-16), but GitHub still serves the old commits by id: the owner asks GitHub Support, or
-   creates the repository again. `bouncer-oyc`: needs a PS2 or PCSX2 to compare with.
-Without a person: pictures of the upscaler at 720p, 1080p and 4K (G6), a heavier scene at 60 fps (G1), setup progress in the launcher (G3).
+2. `bouncer-boq`: may 3x and 4x stay offered below 60 fps?
+3. `bouncer-dd3`: GitHub still serves the old commits by id: the owner asks GitHub Support, or creates the repository again.
+4. `bouncer-oyc`: needs a PS2 or PCSX2 to compare with.
+5. The launcher's "Widescreen 16:9" only stretches the picture. Proposed: call it "Stretch to 16:9".

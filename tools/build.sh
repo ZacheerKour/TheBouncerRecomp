@@ -9,16 +9,24 @@
 #    builds ps2-native-recomp/build/native-bouncer/ps2run.exe;
 # 4. builds the launcher when hub/ exists.
 #
+# Play.cmd and the launcher do it in two parts, so that the launcher can show the long one: "--launcher" stops after the build tools
+# and the launcher, "--game <disc>" does the rest without the launcher, which is running then.
+#
 # Everything taken from the disc stays in ps2-native-recomp/games/ and
 # ps2-native-recomp/generated/, which are git-ignored.
 set -euo pipefail
 here=$(cd "$(dirname "$0")/.." && pwd)
+part=all
+case "${1:-}" in --launcher|--game) part=${1#--}; shift ;; esac
 iso=${1:-}
-if [ -z "$iso" ] || [ ! -f "$iso" ]; then
+if [ "$part" = launcher ]; then iso=
+elif [ -z "$iso" ] || [ ! -f "$iso" ]; then
   echo "usage: bash tools/build.sh <your The Bouncer (USA) disc: .iso, .zip or .7z>" >&2
   exit 2
+else
+  # C:/... and not /c/...: Git Bash does not translate that one for Python when it has an apostrophe
+  iso=$(cd "$(dirname "$iso")" && pwd -W)/$(basename "$iso")
 fi
-iso=$(cd "$(dirname "$iso")" && pwd)/$(basename "$iso")
 
 bash "$here/tools/patch_kit.sh"
 
@@ -29,6 +37,7 @@ if ! command -v unzip > /dev/null; then
   export -f tar
 fi
 bash scripts/setup.sh --native-only
+if [ "$part" = launcher ]; then exec bash "$here/hub/build.sh"; fi
 # the addresses src/pcsettings hooks; the translator reads them from the game folder
 mkdir -p games/bouncer
 cp "$here/src/pcsettings/probes.txt" games/bouncer/probes.txt
@@ -39,7 +48,7 @@ if [ ! -f "$here/ps2-native-recomp/games/bouncer/bouncer.ps2" ]; then
   python scripts/mcformat.py games/bouncer/bouncer.ps2
 fi
 
-if [ -f "$here/hub/build.sh" ]; then
+if [ "$part" = all ] && [ -f "$here/hub/build.sh" ]; then
   bash "$here/hub/build.sh"
 fi
 

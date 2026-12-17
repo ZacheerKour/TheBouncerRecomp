@@ -1,7 +1,7 @@
 @echo off
 rem The Bouncer - Recompiled: one file to double-click.
-rem First run: asks for your own USA SLUS-20069 disc (iso/zip/7z), builds through
-rem tools/build.sh (Git Bash + Python 3 required), then opens the launcher.
+rem First run: asks for your own USA SLUS-20069 disc (iso/zip/7z), builds the launcher
+rem (Git Bash + Python 3 required) and opens it; it runs tools/build.sh and shows the progress.
 rem Later runs: opens the launcher straight away. Drag a disc onto this file or
 rem run "Play.cmd --rebuild [disc]" to rebuild.
 setlocal EnableExtensions
@@ -59,12 +59,14 @@ if not defined BASH (
   pause
   exit /b 1
 )
-echo Building from your disc with Git Bash...
+echo Getting the build tools and building the launcher. The launcher then builds
+echo the game from your disc and shows how far it is.
 echo Disc: %DISC%
-"%BASH%" "%ROOT%\tools\build.sh" "%DISC%"
+"%BASH%" "%ROOT%\tools\build.sh" --launcher
 if errorlevel 1 (
   echo.
-  echo Build failed. Read the messages above, fix the problem, and run Play.cmd again.
+  echo Build failed. Read the messages above, fix the problem, close the launcher
+  echo if it is open, and run Play.cmd again.
   pause
   exit /b 1
 )
@@ -73,5 +75,5 @@ if not exist "%LAUNCHER%" (
   pause
   exit /b 1
 )
-start "" "%LAUNCHER%"
+start "" "%LAUNCHER%" --setup "%DISC%"
 exit /b 0

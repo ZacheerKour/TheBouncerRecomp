@@ -37,7 +37,8 @@ you build.
 
 The easiest route is to double-click **`Play.cmd`** in the repository root.
 On the first run it opens a file picker for your own disc (`.iso`, `.zip` or
-`.7z`), runs the build in Git Bash, and then opens the launcher. Later runs
+`.7z`), gets the build tools and builds the launcher in a console window; the
+launcher then builds the game from your disc and shows how far it is. Later runs
 open the launcher directly. You can also drag a disc onto `Play.cmd` or run
 `Play.cmd --rebuild <disc>`.
 
@@ -59,7 +60,8 @@ bash tools/build.sh "/c/path/to/your/Bouncer, The (USA) (En,Ja).iso"
 3. builds the native runner `ps2-native-recomp/build/native-bouncer/ps2run.exe`
    and the launcher `TheBouncerRecomp.exe`.
 
-`Play.cmd` wraps the same build and then starts the launcher. Requirements:
+`Play.cmd` does the same in two parts, the second one inside the launcher (its
+messages go to `build/setup.log`). Requirements:
 Git Bash, Python 3, and your own disc. The build takes a while on the first
 run while the portable toolchain is downloaded and the game is translated.
 
@@ -112,18 +114,19 @@ has not been exercised with a physical pad yet.
   keys, quick save/load, quit). It is host-drawn over the paused game, **not**
   drawn by the game's own menu engine.
 - 60 fps: not yet passed as a gate. Auto/1x/2x hold 60 fps on the reference
-  RTX 4070 SUPER in the measured first brawl; fixed 4x is still below 60. No
+  RTX 4070 SUPER in the measured first brawl, but a later fight (train roof) runs
+  at about 50 fps; fixed 4x is still below 60. No
   60 fps patch or interpolation is enabled. Measurements are in
   [docs/PERF_BASELINE.md](docs/PERF_BASELINE.md) and
   [docs/PORT_GOALS.md](docs/PORT_GOALS.md).
 - Native upscaling: first slice exists — separate `upscaler` setting
   (Off/Auto/Spatial/Sharp) in launcher and F1 overlay, and an
   edge-directed (FSR 1 style) present pass; 1080p/1440p/3440x1440/4K state tests hold
-  60 fps on the reference GPU. Present-output visual matrix and window/output
-  resolution UI remain open; see [docs/UPSCALING_PLAN.md](docs/UPSCALING_PLAN.md)
+  60 fps on the reference GPU. The choices were compared in pictures of the
+  window at these sizes; see [docs/UPSCALING_PLAN.md](docs/UPSCALING_PLAN.md)
   (G6).
-- Widescreen 16:9 is exposed as a flag, but gameplay, HUD, menus and movies
-  have not been verified at 16:9/21:9.
+- Widescreen 16:9 is exposed as a flag, but it only stretches the 4:3
+  picture to 16:9: nothing more of the scene is seen. It is off by default.
 
 ## Saves
 
@@ -151,9 +154,9 @@ and [docs/FINDINGS.md](docs/FINDINGS.md). The main ones are:
   overlay. The game draws the tile and the Display, Graphics, Performance,
   Audio, Controls, Buttons and Keys (rebinding) and System pages, and takes the
   mouse; the pause menu entry is not made yet.
-- `Play.cmd` has not yet been verified on a clean clone in a path with spaces
-  or accents, and the launcher itself has no setup/progress screen beyond the
-  wrapper.
+- `Play.cmd` and the launcher have been run from a clean clone in a path with a
+  space, an accent and an apostrophe by a script, not by a person yet. The
+  download of the build tools shows its progress only in the console.
 - Fixed 4x remains below 60 fps (Auto/1x/2x hold 60 on the reference GPU);
   audio output, a clean-clone build and a long human play session are still
   unverified. Scripted story save-resume passes, but no person has played yet.

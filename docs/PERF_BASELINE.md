@@ -202,6 +202,33 @@ device events 0x1100, audio dry 8 times) and an early wrong Auto step-down
 since fixed. Its pacing numbers are not used; capture screenshots separately
 from the real-time pacing route.
 
+### Later scenes on Auto (2026-12-17, `bouncer-4kj`): 60 fps is not held
+
+`tools/play_on.py` plays the story on from the first fight to the first boss; the
+states were cut from such a run. `tools/rtbench.py --hidden --scale auto
+--load-state <state> --state-frame <n> --frames <n + 1800>`, 1920x1080 window,
+no pad input, start and end pictures looked at (`work/h_*_start.png`, `_end.png`).
+Frames 120 to 1620 of each run:
+
+| Scene (state in `work/`) | Window | fps | p50 ms | p99 ms | worst ms | >25 ms | >33 ms | Auto |
+|---|---|---:|---:|---:|---:|---:|---:|---|
+| First brawl (`g1_brawl`, 28600) | 1080p | 59.83 | 16.70 | 16.85 | 16.88 | 0 | 0 | 2x -> 1x |
+| Versus, four fighters (`g1_versus`, 5700) | 1080p | 59.34 | 16.77 | 16.85 | 93.78 | 2 | 2 | 2x -> 1x |
+| Station platform (`g1_story_73600`) | 1080p | 59.62 | 16.72 | 17.69 | 63.26 | 1 | 1 | 2x -> 1x |
+| **Train roof (`g1_story_89400`)** | 1080p | **50.49** | 20.42 | 23.30 | 45.44 | 5 | 1 | 2x -> 1x |
+| **Train roof** | 4K | **48.52** | 21.65 | 26.12 | 168.43 | 33 | 4 | 2x -> 1x |
+
+The station fight ends during the run (then Points Exchange), and the train
+fight near its end, so the averages flatter both. On the train the game waits 12
+to 16 ms of every 20 ms for the picture, so the GPU is the limit, even at 1x; in
+the first second, at 2x, a frame took 37 ms. The runner's memory did not grow in
+the 18 s between two looks (0.60 to 0.96 GB by scene).
+
+What this does not prove: the hidden desktop shows no pictures and has no sound
+device, so how a player's screen takes the frames is open. Auto fell to 1x early
+in every scene, also in the first brawl, which held 2x in a visible window the day
+before: not explained yet (`bouncer-f1m`).
+
 ## Output upscaler matrix (2026-12-16, `PS2_WINDOW_SIZE` + `PS2_UPSCALER`)
 
 Windowed real-time state tests from `work/g1_brawl.state`, 299 frames each,

@@ -149,3 +149,31 @@ upscaler, no output test matrix and no acceptance gate for modern resolutions.
   Sharp is that look whatever the look is. `devtest.py check` compares
   Spatial with Sharp. EASU does not add anti-aliasing: hard stairs of the 3D
   picture itself stay.
+- 2026-12-17 (`bouncer-961`): every choice compared on the same picture of the
+  game in the presented window (`python tools/devtest.py upscalers`: the F1 menu
+  holds the game, so the pictures differ by the upscaler only; Off taken again at
+  the end is the same to the last bit). Title, Options and first fight, at
+  1280x720, 1920x1080, 2560x1440, 3440x1440 and 3840x2160 with a 2x picture, at
+  1280x720 with a 1x picture, and 1920x1080 with `--widescreen`. Compared above
+  and below the F1 menu (the top and bottom 18 %):
+
+  | Window, picture | Title: largest difference of Auto from Off (of 255), pixels over 8 | Options | Fight |
+  |---|---:|---:|---:|
+  | 1280x720, 1x | 72, 6,063 | 23, 269 | 57, 5,213 |
+  | 1280x720, 2x | 0 | 0 | 0 |
+  | 1920x1080, 2x | 33, 4,797 | 14, 56 | 36, 3,297 |
+  | 2560x1440, 2x | 46, 9,651 | 16, 118 | 32, 4,706 |
+  | 3440x1440, 2x | 42, 9,215 | 16, 118 | 32, 4,581 |
+  | 3840x2160, 2x | 54, 24,914 | 45, 1,850 | 47, 17,589 |
+  | 1920x1080, 2x, 16:9 | 38, 6,734 | 25, 176 | 38, 5,236 |
+
+  Spatial is Auto and Sharp is Off in all of them, to the last bit (the default
+  look is a sharp one, see above). At 720p a 2x picture is shrunk, so no upscaler
+  runs. The bars beside a 4:3 picture are black (0 of 255) and the picture goes
+  up to them without a seam. Looked at enlarged (720p 1x, 1080p, 4K): no halos
+  around the names, the logos or the prompts; names, health bars and prompts are
+  readable in all; with Auto slanted strokes (SQUARE, SION, the floor lines) have
+  fewer steps, and nothing looks worse than with Off. Not looked at: what the F1
+  menu covers, movies, and anything in motion.
+  `--widescreen` fills 16:9 by stretching the 4:3 picture by a third: faces and
+  the HUD are wide, nothing more of the scene is seen. It is off by default.
