@@ -155,8 +155,9 @@ handoff; keep it under two pages. Open work is in beads (`bd ready`), not here.
 picture, 1.7 of 255 apart; stretched it would be 29.7), unit tests and the launcher's self test pass, pictures of all scenes named in `WIDESCREEN.md` were looked at. Still open:
 1. One full `python tools/devtest.py check` on a free graphics card (expected 50/50: 43 and 7 new ones; also new is a press for the row in `CHANGE_ALL`).
 2. 60 fps at 16:9: `tools/rtbench.py --hidden` in the four fights with `aspect = 1` in the keys file it uses, against 4:3.
-3. The cuts from a movie to a scene and back, picture by picture: after Points Exchange of the first fight, frames 20725 to 20745 and 23265 to 23285 of the story played on from
-   `build/devtest/select.state` (6300). `work/story.py mv 1 build/devtest/select.state:6300 14300 2000` leaves `work/wide/mv_end.state` (20600) for it. Look for a movie shown at 16:9 or a scene at 4:3.
+3. The cuts from a movie to a scene and back, picture by picture. The movie comes after Points Exchange and saving of the first fight. Frame numbers differ from run to run with the
+   setting: at 16:9 that fight ended later, Points Exchange began at 21106, and the run up to 23600 had not reached the movie. Go on from `work/wide/mv2_end.state` (23600) with
+   `python work/story.py mv3 1 work/wide/mv2_end.state:23600 4000 100`, find the cuts, then look at each frame around them. Look for a movie shown at 16:9 or a scene at 4:3.
 4. The launcher's "Aspect ratio" row: look at a picture of it, and see that it writes `aspect` in `keys.ini`.
 Then close the bead and ask the owner, with the questions below: should the default be 16:9?
 Public `origin/main` is at 716fab1; what came after is local only. Ask before the next push.
