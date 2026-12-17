@@ -65,7 +65,8 @@ handoff; keep it under two pages. Open work is in beads (`bd ready`), not here.
   screenshots were sent on 2026-12-16; no comment on the look yet. Resolution, Upscaler
   and Picture Look have since moved from Display to Graphics (our choice, not the owner's).
 - Never write our settings into the game's save. A rebind press must not also move or close
-  the menu. Check that the fonts have every character used, in every language.
+  the menu. Check that the fonts have every character used.
+- English only (2026-12-16): no more work on the game's Japanese menus. What is there (`write_japanese`, two checks) stays.
 - Test from the title and the Pause menu on copies, then say what was and was not tested.
 - Sessions keep going on their own and chain; tests are tracked and stay in the repo.
 - Waiting for an answer: rewriting the old history and pushing (local `main` is ahead of
@@ -129,5 +130,5 @@ handoff; keep it under two pages. Open work is in beads (`bd ready`), not here.
 
 The owner's PC Settings menu is in the Options and the Pause menus (`bouncer-hs6.4`, closed with its evidence), and pictures of
 it were sent on 2026-12-16. What is left of it needs a person: sound, feel, a real pad (`devtest.py window`, ask first). Next:
-1. `bouncer-hs6.5`: LOAD & SAVE and the game's other screens still show the console's symbols with keys or a mouse.
+1. `bouncer-hs6.5`: LOAD & SAVE and the game's other screens still show the console's symbols with keys or a mouse. English only.
 2. Then the other goals in the table, by `bd ready`.
