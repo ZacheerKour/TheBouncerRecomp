@@ -23,6 +23,11 @@ iso=$(cd "$(dirname "$iso")" && pwd)/$(basename "$iso")
 bash "$here/tools/patch_kit.sh"
 
 cd "$here/ps2-native-recomp"
+# Without unzip (new versions of Git for Windows have none) the toolkit unpacks with tar; only Windows' own can read a zip, not Git Bash's.
+if ! command -v unzip > /dev/null; then
+  tar() { "$SYSTEMROOT/System32/tar.exe" "$@"; }
+  export -f tar
+fi
 bash scripts/setup.sh --native-only
 # the addresses src/pcsettings hooks; the translator reads them from the game folder
 mkdir -p games/bouncer
