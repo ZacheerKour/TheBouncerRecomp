@@ -72,8 +72,9 @@ handoff; keep it under two pages. Open work is in beads (`bd ready`), not here.
 - English only (2026-12-16): no more work on the game's Japanese menus. What is there (`write_japanese`, two checks) stays.
 - Test from the title and the Pause menu on copies, then say what was and was not tested.
 - Sessions keep going on their own and chain; tests are tracked and stay in the repo.
-- Waiting for an answer: rewriting the old history and pushing (local `main` is ahead of
-  `origin`; don't push before that), and whether 3x and 4x may stay offered below 60 fps.
+- Push as it is, known bugs included (2026-12-16): `main` was pushed to the public `origin` without rewriting the history. The private path was
+  in the public history already (`bouncer-dd3`); the pushed commits only take it out.
+- Waiting for an answer: whether to rewrite that history after all, and whether 3x and 4x may stay offered below 60 fps.
 
 ## Testing
 
