@@ -262,7 +262,7 @@ def check():
     git_bash = Path(os.environ.get("ProgramFiles", "")) / "Git/bin/bash.exe"  # plain "bash" can be WSL's
     bash = str(git_bash) if git_bash.exists() else "bash"
     unit = subprocess.run([bash, "tests/run.sh"], cwd=ROOT, capture_output=True)
-    expect("menu model unit test", unit.returncode, 0)
+    expect("unit tests (menu model, Auto scale)", unit.returncode, 0)
     kit = subprocess.run([bash, "tools/test_patch_kit.sh"], cwd=ROOT, stdout=subprocess.DEVNULL)
     expect("patches go on a clean, a patched and an older toolkit folder", kit.returncode, 0)
 

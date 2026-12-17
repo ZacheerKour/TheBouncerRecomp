@@ -1,5 +1,55 @@
+diff --git a/host/auto_scale.hpp b/host/auto_scale.hpp
+new file mode 100644
+index 0000000..a4056a7
+--- /dev/null
++++ b/host/auto_scale.hpp
+@@ -0,0 +1,44 @@
++#pragma once
++// Auto resolution (scale = auto): one emulated frame every period is the target. Starts at 2x. A single hitch must not lower the
++// resolution, so it steps down to 1x when 20 of the last 30 frames were slower than 106 % of the period (below ~56.5 fps). The cause
++// can be another program on the graphics card, so after 30 s on time it tries 2x again. A try that fails within 10 s doubles that
++// wait, and three in a row end the tries: a card that is too slow for 2x must not stutter for ever.
++struct AutoScale {
++    static constexpr int kWindow = 30, kRetry = 1800, kProof = 600, kTries = 3;  // frames, but for the last
++    double recent[kWindow] = {};
++    int next = 0, filled = 0;
++    int held = 0;  // frames at this scale
++    int wait = kRetry, fails = 0;
++    bool tried = false;
++
++    int slow(double period) const {
++        int n = 0;
++        for (double ms : recent) n += ms > period * 1.06;
++        return n;
++    }
++    // One frame took ms: the scale to use from now on.
++    int frame(double ms, double period, int scale) {
++        ++held;
++        if (ms > 250.0) {  // a load or a switch: look at the next frames only
++            filled = next = 0;
++            return scale;
++        }
++        recent[next] = ms;
++        next = (next + 1) % kWindow;
++        if (filled < kWindow && ++filled < kWindow) return scale;
++        const int late = slow(period);
++        if (scale > 1 && late >= 20) {
++            const bool failed = tried && held < kProof;
++            fails = failed ? fails + 1 : 0;
++            wait = failed ? wait * 2 : kRetry;
++            held = filled = next = 0;
++            return scale - 1;
++        }
++        if (scale < 2 && late == 0 && held >= wait && fails < kTries) {
++            held = filled = next = 0;
++            tried = true;
++            return 2;
++        }
++        return scale;
++    }
++};
 diff --git a/host/keymap.cpp b/host/keymap.cpp
-index 18dc6eb..7629a98 100644
+index 18dc6eb..301c61d 100644
 --- a/host/keymap.cpp
 +++ b/host/keymap.cpp
 @@ -194,12 +194,61 @@ const char *sharp_2d_word(int sharp) {
@@ -123,7 +173,7 @@ index 18dc6eb..7629a98 100644
      t +=
          "\n# The mouse can also push a stick (off, left or right). Off: the mouse only clicks. On: the pointer is locked in the window\n"
          "# and moving the mouse pushes that stick; mouse_speed is how far (1 is a good start). mouse_invert turns a direction\n"
-@@ -421,10 +508,14 @@ std::string default_file_text() {
+@@ -421,12 +508,17 @@ std::string default_file_text() {
          "#   soft_edges    soft, and the jagged stairs along edges are smoothed\n"
          "look = " + std::string(look_word(kDefaultLook)) + "\n"
          "\n# Output upscaling (separate from the inner resolution and from look): how the finished picture is enlarged to the window or\n"
@@ -137,9 +187,13 @@ index 18dc6eb..7629a98 100644
 +        "\n# Percent of the picture cut off at each border, as an old TV did: 0, 3, 5, 7 or 10.\n"
 +        "overscan = 0\n"
          "\n# The inner resolution: auto, or 1, 2, 3 or 4 times the console's (sharper, and more work for the graphics chip). Auto starts\n"
-         "# at 2x and steps down to 1x only when 20 of the last 30 frames miss 60 frames a second (fixed 3x/4x stay explicit). Used\n"
+-        "# at 2x and steps down to 1x only when 20 of the last 30 frames miss 60 frames a second (fixed 3x/4x stay explicit). Used\n"
++        "# at 2x and steps down to 1x only when 20 of the last 30 frames miss 60 frames a second, and tries 2x again after\n"
++        "# 30 seconds on time (fixed 3x/4x stay explicit). Used\n"
          "# when the game starts; the quick menu (F1) writes it here. PS2_SCALE, when it is set, wins over this line (integer, or auto).\n"
-@@ -438,6 +529,7 @@ std::string default_file_text() {
+         "# scale = auto\n"
+         "\n# Text, icons and menus drawn at the console's own size, when the inner resolution is above 1: soft (plain bilinear, as\n"
+@@ -438,6 +530,7 @@ std::string default_file_text() {
          "# itself. Used when the game starts. PS2_PACE, when it is set, wins over this line. When the log's last [pace] line says the game\n"
          "# copies its pictures into one buffer, write 'copy' after the number (pace = 30 copy).\n"
          "# pace = 30\n";
@@ -147,7 +201,7 @@ index 18dc6eb..7629a98 100644
      return t;
  }
  
-@@ -538,12 +630,27 @@ bool assign_input(Config &config, int action, int input, std::vector<int> &chang
+@@ -538,12 +631,27 @@ bool assign_input(Config &config, int action, int input, std::vector<int> &chang
      return true;
  }
  
@@ -336,18 +390,20 @@ index 050d756..eda46e1 100644
          const long s = std::clamp(std::lround(v * scale), -32768L, 32767L);
          return static_cast<std::uint8_t>((s + 32768) >> 8);
 diff --git a/host/window.cpp b/host/window.cpp
-index 93c4204..36dd700 100644
+index 93c4204..bb79e76 100644
 --- a/host/window.cpp
 +++ b/host/window.cpp
-@@ -47,6 +47,7 @@
+@@ -46,7 +46,9 @@
+ #include <thread>
  #include <vector>
  
++#include "auto_scale.hpp"
  #include "keymap.hpp"
 +#include "port_settings.hpp"
  #include "quickmenu.hpp"
  #include "ps2/crash.hpp"
  #include "ps2/hitch.hpp"
-@@ -66,19 +67,15 @@ enum Button : std::uint16_t {
+@@ -66,19 +68,15 @@ enum Button : std::uint16_t {
      kTriangle = 1u << 12, kCircle = 1u << 13, kCross = 1u << 14, kSquare = 1u << 15,
  };
  
@@ -375,7 +431,7 @@ index 93c4204..36dd700 100644
  };
  
  SDL_Window *g_window = nullptr;
-@@ -127,11 +124,10 @@ int g_last_dx = 0, g_last_dy = -1;  // the last direction the walk keys gave, fo
+@@ -127,11 +125,10 @@ int g_last_dx = 0, g_last_dy = -1;  // the last direction the walk keys gave, fo
  // change). The choice sits in keys.ini ('look = ...'); PS2_LOOK=0..5 or a look word overrides it for a run and is not written.
  int g_look = keymap::kDefaultLook;
  bool g_look_forced = false;
@@ -389,7 +445,7 @@ index 93c4204..36dd700 100644
  
  void apply_video_options() {
      ps2::set_video_options(static_cast<std::uint32_t>(g_look) | (static_cast<std::uint32_t>(std::clamp(g_upscaler, 0, keymap::kUpscalerCount - 1)) << 3) |
-@@ -162,6 +158,7 @@ quickmenu::Picture g_menu_picture;
+@@ -162,13 +159,15 @@ quickmenu::Picture g_menu_picture;
  SDL_Texture *g_menu_texture = nullptr;  // the panel for the SDL renderer (PS2_SDL_RENDERER=1)
  int g_menu_texture_w = 0, g_menu_texture_h = 0;
  Uint32 g_menu_opened_ticks = 0;
@@ -397,7 +453,16 @@ index 93c4204..36dd700 100644
  bool g_block_input[4] = {};
  int g_stick_step[4] = {};  // the left stick moving the highlight: -1 up, 1 down, 0 near the middle
  // The inner resolution (PS2_SCALE): the one of this run, and the one keys.ini holds for the next start (the menu changes that one).
-@@ -176,6 +173,7 @@ bool g_sharp_locked = false;
+-// g_scale_auto: auto resolution (scale = auto): start at 2x and step down 2x -> 1x if frames stay below 60 fps. Fixed 3x/4x stay explicit.
++// g_scale_auto: auto resolution (scale = auto): start at 2x, 1x while frames stay below 60 fps. Fixed 3x/4x stay explicit.
+ int g_scale_now = 1, g_scale_next = 1;
+ bool g_scale_locked = false;  // PS2_SCALE was set before the start: keys.ini does not count
+ bool g_scale_auto = false;
++AutoScale g_auto;
+ // The filter of upscaled 2D art (PS2_SHARP_2D: 0 soft, 1 sharp, 2 sharpest), the same way: this run's and keys.ini's for the next start.
+ int g_sharp_now = 1, g_sharp_next = 1;
+ bool g_sharp_locked = false;
+@@ -176,6 +175,7 @@ bool g_sharp_locked = false;
  bool g_note_wanted = false;  // a save or load was asked by the menu: the next message about it is shown over the picture
  std::string g_note_text;  // not empty while the note is up
  Uint32 g_note_until = 0;
@@ -405,7 +470,7 @@ index 93c4204..36dd700 100644
  bool g_overlay_on = false;  // g_menu_picture is laid over the game's picture (the menu, or the note)
  std::uint64_t g_script_extra = 0;  // the pad script's clock goes on while the menu is open (the game's frames stand still)
  
-@@ -257,7 +255,7 @@ bool attach_gpu() {
+@@ -257,7 +257,7 @@ bool attach_gpu() {
  // or the mouse already pushed (not 0x80) is left alone; the keyboard's own diagonal is shorter on purpose (push_stick).
  void stick(SDL_GameController *pad, SDL_GameControllerAxis ax, SDL_GameControllerAxis ay, std::uint8_t &x, std::uint8_t &y) {
      std::uint8_t px, py;
@@ -414,7 +479,7 @@ index 93c4204..36dd700 100644
      if (x == 0x80) x = px;
      if (y == 0x80) y = py;
  }
-@@ -279,7 +277,8 @@ void rumble(int port) {
+@@ -279,7 +279,8 @@ void rumble(int port) {
      last_strong[port] = strong;
      last_weak[port] = weak;
      sent[port] = now;
@@ -424,7 +489,7 @@ index 93c4204..36dd700 100644
  }
  
  const char *pad_kind(SDL_GameController *pad) {
-@@ -340,10 +339,11 @@ void close_pad(SDL_JoystickID id) {
+@@ -340,10 +341,11 @@ void close_pad(SDL_JoystickID id) {
  //                                             rightshoulder dpup dpdown dpleft dpright
  //   <frame> axis <n> <name> <value> <frames>  holds a stick or a trigger: leftx lefty rightx righty from -32768 to 32767 (0 is
  //                                             the middle, negative is left or up), lefttrigger righttrigger from 0 to 32767
@@ -437,7 +502,7 @@ index 93c4204..36dd700 100644
      std::uint64_t frame = 0, frames = 0;
      Kind kind = kPlug;
      int pad = 0, control = 0, value = 0;
-@@ -404,6 +404,7 @@ void load_pad_script(const std::string &path) {
+@@ -404,6 +406,7 @@ void load_pad_script(const std::string &path) {
          const std::string w = what;
          bool ok = fields >= 3 && pad >= 0 && pad < 4;
          if (ok && (w == "plug" || w == "unplug")) step.kind = w == "plug" ? Step::kPlug : Step::kUnplug;
@@ -445,7 +510,7 @@ index 93c4204..36dd700 100644
          else if (ok && w == "button" && std::sscanf(line, "%*u %*s %*d %*s %llu", &frames) == 1) {
              step.kind = Step::kButton;
              step.control = SDL_GameControllerGetButtonFromString(name);
-@@ -489,6 +490,14 @@ void play_pad_script() {
+@@ -489,6 +492,14 @@ void play_pad_script() {
              plug_virtual(s.pad, s.kind == Step::kPlug);
              continue;
          }
@@ -460,7 +525,7 @@ index 93c4204..36dd700 100644
          SDL_Joystick *j = g_virtual[s.pad].joystick;
          if (!j) {
              std::fprintf(stderr, "[pad] frame %llu: virtual controller %d is not plugged in\n", static_cast<unsigned long long>(now), s.pad);
-@@ -504,12 +513,22 @@ void play_pad_script() {
+@@ -504,12 +515,22 @@ void play_pad_script() {
  
  void apply_mouse_mode() {
      // a mouse that pushes a stick needs the pointer locked in the window, else it runs into the window's edge
@@ -484,7 +549,7 @@ index 93c4204..36dd700 100644
  void remember_keys_time() {
      std::error_code error;
      const auto t = std::filesystem::last_write_time(ps2::os::path(g_keys_path), error);
-@@ -543,7 +562,9 @@ void load_keys() {
+@@ -543,7 +564,9 @@ void load_keys() {
      g_keys.look = g_look;
      if (!g_upscaler_forced) g_upscaler = std::clamp(config.upscaler, 0, keymap::kUpscalerCount - 1);
      g_keys.upscaler = g_upscaler;
@@ -494,7 +559,7 @@ index 93c4204..36dd700 100644
      remember_keys_time();
      std::fprintf(stderr, "[keys] %s: %s%zu problem%s; mouse stick %s\n", g_keys_path.c_str(), have ? "read, " : "defaults, ", problems.size(),
                   problems.size() == 1 ? "" : "s", g_keys.mouse_stick == 0 ? "off" : g_keys.mouse_stick == 1 ? "left" : "right");
-@@ -692,6 +713,86 @@ void show_key_card(const char *why) {
+@@ -692,6 +715,86 @@ void show_key_card(const char *why) {
  #endif
  }
  
@@ -581,7 +646,7 @@ index 93c4204..36dd700 100644
  // A stick pushed by keys: all the way in a direction; two keys make a diagonal that is as far from the middle as a straight push
  // (not 1.4 times as far, which the game would take as a push past the stick's circle).
  void push_stick(int dx, int dy, std::uint8_t &x, std::uint8_t &y) {
-@@ -722,13 +823,13 @@ void mouse_stick_value(std::uint8_t &x, std::uint8_t &y) {
+@@ -722,13 +825,13 @@ void mouse_stick_value(std::uint8_t &x, std::uint8_t &y) {
  
  // the keyboard and the mouse as the first controller
  void read_keyboard(std::uint16_t &pressed, std::uint8_t &lx, std::uint8_t &ly, std::uint8_t &rx, std::uint8_t &ry) {
@@ -597,7 +662,7 @@ index 93c4204..36dd700 100644
          switch (input) {
          case keymap::kMouseLeft: return (mouse & SDL_BUTTON_LMASK) != 0;
          case keymap::kMouseMiddle: return (mouse & SDL_BUTTON_MMASK) != 0;
-@@ -745,18 +846,17 @@ void read_keyboard(std::uint16_t &pressed, std::uint8_t &lx, std::uint8_t &ly, s
+@@ -745,18 +848,17 @@ void read_keyboard(std::uint16_t &pressed, std::uint8_t &lx, std::uint8_t &ly, s
              if (down(input)) return true;
          return false;
      };
@@ -625,7 +690,7 @@ index 93c4204..36dd700 100644
      if (any(keymap::Rage)) pressed |= kL3 | kR3;
      // two opposite keys together cancel each other
      const int ldx = (any(keymap::LeftRight) ? 1 : 0) - (any(keymap::LeftLeft) ? 1 : 0);
-@@ -775,7 +875,7 @@ void read_keyboard(std::uint16_t &pressed, std::uint8_t &lx, std::uint8_t &ly, s
+@@ -775,7 +877,7 @@ void read_keyboard(std::uint16_t &pressed, std::uint8_t &lx, std::uint8_t &ly, s
          const bool walking = ldx || ldy;
          push_stick(walking ? ldx : g_last_dx, walking ? ldy : g_last_dy, rx, ry);
      }
@@ -634,7 +699,7 @@ index 93c4204..36dd700 100644
          std::uint8_t mx = 0x80, my = 0x80;
          mouse_stick_value(mx, my);
          std::uint8_t &sx = g_keys.mouse_stick == 1 ? lx : rx, &sy = g_keys.mouse_stick == 1 ? ly : ry;
-@@ -796,8 +896,21 @@ void poll_port(int port) {
+@@ -796,8 +898,21 @@ void poll_port(int port) {
      std::uint8_t lx = 0x80, ly = 0x80, rx = 0x80, ry = 0x80;
      if (port == 0) read_keyboard(pressed, lx, ly, rx, ry);
      if (pad) {
@@ -658,7 +723,7 @@ index 93c4204..36dd700 100644
          // Select, then Start opens the quick menu, and the game must get neither. So the game gets this Select late: once it has been
          // held for 300 ms without Start, or as a short press when it is let go without Start. (Start first and then Select would
          // already have reached the game: the way is Select first.) A Select of the keyboard (Tab) is not held back.
-@@ -815,20 +928,12 @@ void poll_port(int port) {
+@@ -815,20 +930,12 @@ void poll_port(int port) {
              select_since[port] = 0;
              select_combo[port] = false;
          }
@@ -682,7 +747,7 @@ index 93c4204..36dd700 100644
      if (g_block_input[port]) {
          if (!pressed) g_block_input[port] = false;  // all let go: from the next pass on the game gets this port again
          pressed = 0;
-@@ -901,7 +1006,13 @@ void cycle_look(int step = 1) {
+@@ -901,7 +1008,13 @@ void cycle_look(int step = 1) {
  
  void toggle_fullscreen() {
      const bool full = SDL_GetWindowFlags(g_window) & SDL_WINDOW_FULLSCREEN;
@@ -697,7 +762,7 @@ index 93c4204..36dd700 100644
  }
  
  void window_pixels(int &w, int &h) {
-@@ -1041,6 +1152,19 @@ void write_key_lines(const std::vector<int> &actions) {
+@@ -1041,6 +1154,19 @@ void write_key_lines(const std::vector<int> &actions) {
          "new keys");
  }
  
@@ -717,7 +782,15 @@ index 93c4204..36dd700 100644
  // the key card's and the menu's idea of a mouse button
  int mouse_input(Uint8 button) {
      switch (button) {
-@@ -1151,8 +1275,10 @@ void menu_command(quickmenu::Command c, int step) {
+@@ -1128,6 +1254,7 @@ void menu_command(quickmenu::Command c, int step) {
+         const int next = (index + step + 5) % 5;
+         const int choice = next == 4 ? 0 : next + 1;  // 0 means auto
+         g_scale_auto = choice == 0;
++        g_auto = {};
+         g_scale_next = choice;
+         g_scale_now = choice == 0 ? 2 : choice;  // auto starts at 2x and steps down to 1x if frames run slow
+         ps2::set_video_scale(static_cast<std::uint32_t>(g_scale_now));
+@@ -1151,8 +1278,10 @@ void menu_command(quickmenu::Command c, int step) {
          break;
      case Command::overscan: {
          static const char *const kCrop[] = {"off", "3%", "5%", "7%", "10%"};
@@ -729,7 +802,7 @@ index 93c4204..36dd700 100644
          set_notice(std::string("Overscan crop: ") + kCrop[g_overscan]);
          std::fprintf(stderr, "[menu] overscan crop: %s\n", kCrop[g_overscan]);
          break;
-@@ -1162,8 +1288,9 @@ void menu_command(quickmenu::Command c, int step) {
+@@ -1162,8 +1291,9 @@ void menu_command(quickmenu::Command c, int step) {
      case Command::key_edit: g_key_note.clear(); break;     // (the highlighted line waits for a key now)
      case Command::key_defaults: {
          std::vector<int> changed;
@@ -740,7 +813,7 @@ index 93c4204..36dd700 100644
          g_key_note = changed.empty() ? "These are the default keys already." : "The default keys are back.";
          std::fprintf(stderr, "[menu] the default keys are back (%zu button%s changed)\n", changed.size(), changed.size() == 1 ? "" : "s");
          break;
-@@ -1182,6 +1309,164 @@ void menu_command(quickmenu::Command c, int step) {
+@@ -1182,6 +1312,164 @@ void menu_command(quickmenu::Command c, int step) {
      menu_paint();
  }
  
@@ -905,7 +978,7 @@ index 93c4204..36dd700 100644
  bool is_help_key(SDL_Scancode k) {
      const std::vector<int> &keys = g_keys.inputs[keymap::Help];
      return std::find(keys.begin(), keys.end(), static_cast<int>(k)) != keys.end();
-@@ -1201,9 +1486,71 @@ bool menu_pointer_select() {
+@@ -1201,9 +1489,71 @@ bool menu_pointer_select() {
      return g_menu.select_at(x * pw / std::max(ww, 1), y * ph / std::max(wh, 1));
  }
  
@@ -977,7 +1050,7 @@ index 93c4204..36dd700 100644
      if (!g_menu.is_open()) {
          if (e.type == SDL_KEYDOWN && !e.key.repeat && is_menu_key(e.key.keysym.scancode)) {
              open_menu((std::string("key ") + SDL_GetScancodeName(e.key.keysym.scancode)).c_str());
-@@ -1318,6 +1665,7 @@ void show_notice() {
+@@ -1318,6 +1668,7 @@ void show_notice() {
              g_note_wanted = false;
              if (!g_menu.is_open()) {
                  g_note_text = n.text;
@@ -985,7 +1058,7 @@ index 93c4204..36dd700 100644
                  g_note_until = SDL_GetTicks() + 2500;
                  menu_paint(false);
              }
-@@ -1372,7 +1720,7 @@ void poll() {
+@@ -1372,7 +1723,7 @@ void poll() {
              ps2::halt("window closed");
              close_menu("the window was closed");  // a game that waits for the menu must go on to see the halt
          }
@@ -994,7 +1067,7 @@ index 93c4204..36dd700 100644
          if (e.type == SDL_KEYDOWN && e.key.keysym.scancode == SDL_SCANCODE_F11 && !e.key.repeat) toggle_fullscreen();
          // F1 the quick menu (menu_event), F5 quick save, F8 quick load, F9 "something is wrong here" (the game's own buttons: keys.ini,
          // host/keymap.cpp); a help key of the player's own shows the key card at once
-@@ -1397,6 +1745,7 @@ void poll() {
+@@ -1397,6 +1748,7 @@ void poll() {
                  reload_keys_if_changed();
              }
              apply_mouse_mode();
@@ -1002,7 +1075,7 @@ index 93c4204..36dd700 100644
          }
          if (e.type == SDL_MOUSEMOTION && g_keys.mouse_stick) {
              g_mouse_sum_x += e.motion.xrel;
-@@ -1412,10 +1761,12 @@ void poll() {
+@@ -1412,10 +1764,12 @@ void poll() {
              std::fprintf(stderr, "[pad] %s is not used: SDL knows no button layout for it (docs/sound-pad.md: gamecontrollerdb.txt)\n",
                           or_unknown(SDL_JoystickNameForIndex(e.jdevice.which)));
      }
@@ -1015,7 +1088,7 @@ index 93c4204..36dd700 100644
      if (g_menu_redraw) menu_show_again();
      if (ps2::hitch::on() && ps2::hitch::ms_since(after_events) > ps2::hitch::threshold_ms() / 3)
          std::fprintf(stderr, "[hitch] reading the controllers and the notice took %.1f ms%s", ps2::hitch::ms_since(after_events), "\n");
-@@ -1605,6 +1956,12 @@ void show_speed() {
+@@ -1605,6 +1959,12 @@ void show_speed() {
                    (cpu - cpu_start) / seconds * 100.0, (gpu - gpu_start) / (seconds * 10.0), resident_mb(), queued, stretched);
      g_speed_title = title;
      refresh_title();
@@ -1028,7 +1101,60 @@ index 93c4204..36dd700 100644
      start = now;
      frames = 0;
      cpu_start = cpu;
-@@ -1868,7 +2225,10 @@ void audio_callback(void *, Uint8 *stream, int length) {
+@@ -1672,43 +2032,22 @@ FrameLog &frame_log() {  // made on first use, so switches.txt can set PS2_FRAME
+     return log;
+ }
+ 
+-// Auto resolution (scale = auto): one emulated frame every period is the target. A single hitch (a load, a scale switch, a menu
+-// wait, the system descheduling the window) must not lower the resolution for the rest of the run, so step down one scale only
+-// when 20 of the last 30 frames were slower than 106 % of the period (sustained below ~56.5 fps); 2x starts, then 1x. A gap over
+-// 250 ms is a load or switch and starts the window over. The choice is logged and shown in the F1 overlay.
++// Auto resolution (scale = auto), see auto_scale.hpp. The choice is logged and shown in the F1 overlay.
+ void auto_scale_frame() {
+     if (!g_scale_auto) return;
+     static std::uint64_t last = 0;
+-    static double recent[30] = {};
+-    static int next = 0, filled = 0;
+     const std::uint64_t now = SDL_GetPerformanceCounter();
+-    const double freq = static_cast<double>(SDL_GetPerformanceFrequency());
+-    if (!last) {
+-        last = now;
+-        return;
+-    }
+-    const double ms = static_cast<double>(now - last) * 1000.0 / freq;
++    const double ms = static_cast<double>(now - last) * 1000.0 / static_cast<double>(SDL_GetPerformanceFrequency());
++    const bool first = !last;
+     last = now;
++    if (first) return;
+     const double period = ps2::g_options.pal ? 20.0 : 1000.0 * 1001.0 / 60000.0;  // NTSC fields are 59.94 a second
+-    if (ms > 250.0) {
+-        filled = next = 0;
+-        return;
+-    }
+-    recent[next] = ms;
+-    next = (next + 1) % 30;
+-    if (filled < 30) ++filled;
+-    if (filled < 30) return;
+-    int slow = 0;
+-    for (int i = 0; i < 30; ++i)
+-        if (recent[i] > period * 1.06) ++slow;
+-    if (slow < 20) return;
+-    filled = next = 0;
+     const int cur = static_cast<int>(ps2::video_scale());
+-    if (cur <= 1) return;
+-    const int next_scale = cur - 1;
+-    ps2::set_video_scale(static_cast<std::uint32_t>(next_scale));
+-    g_scale_now = next_scale;
+-    std::fprintf(stderr, "[auto] %d of %d frames slower than %.1f ms (target %.1f ms): resolution %dx -> %dx\n", slow, 30, period * 1.06, period, cur, next_scale);
++    const int next = g_auto.frame(ms, period, cur), late = g_auto.slow(period);
++    if (next == cur) return;
++    ps2::set_video_scale(static_cast<std::uint32_t>(next));
++    g_scale_now = next;
++    std::fprintf(stderr, "[auto] %d of 30 frames slower than %.1f ms (target %.1f ms): resolution %dx -> %dx\n", late, period * 1.06, period, cur, next);
+ }
+ 
+ void on_vblank() {
+@@ -1868,7 +2207,10 @@ void audio_callback(void *, Uint8 *stream, int length) {
          ps2::crash::enter_thread(ps2::crash::Thread::Sound);
      }
      ps2::crash::test_poll(ps2::crash::Thread::Sound);
@@ -1040,7 +1166,7 @@ index 93c4204..36dd700 100644
  }
  
  void write_audio_dumps() {
-@@ -1927,6 +2287,65 @@ void finish_audio() {
+@@ -1927,6 +2269,65 @@ void finish_audio() {
  
  void poll_input() { poll(); }
  
@@ -1106,7 +1232,7 @@ index 93c4204..36dd700 100644
  // Between open_window and run_window the runner loads what earlier runs compiled (the live vector programs and translated code windows,
  // main.cpp). That can take long: on one player's PC a single library of the cache took 11 s to load (a virus scanner most likely) and the
  // window took no message for about a minute. Windows marks such a window "not responding" after 5 s and ends the program when it is clicked
-@@ -2010,6 +2429,8 @@ bool open_window(bool fullscreen) {
+@@ -2010,6 +2411,8 @@ bool open_window(bool fullscreen) {
          g_scale_next = g_scale_now;
          ps2::set_video_scale(static_cast<std::uint32_t>(g_scale_now));
      }
@@ -1115,7 +1241,7 @@ index 93c4204..36dd700 100644
      // The picture pace (ps2/pace.hpp): the 'pace' line of keys.ini, unless PS2_PACE is set. The runtime reads it at boot, after this.
      if (!g_keys.pace.empty() && ps2::os::env("PS2_PACE").empty()) {
          ps2::os::set_env("PS2_PACE", g_keys.pace);
-@@ -2020,13 +2441,17 @@ bool open_window(bool fullscreen) {
+@@ -2020,13 +2423,17 @@ bool open_window(bool fullscreen) {
      if (!g_sharp_locked && g_keys.sharp_2d >= 0) ps2::os::set_env("PS2_SHARP_2D", std::to_string(g_keys.sharp_2d));
      g_sharp_now = ps2::os::env("PS2_SHARP_2D").empty() ? 1 : std::clamp(std::atoi(ps2::os::env("PS2_SHARP_2D").c_str()), 0, 2);
      g_sharp_next = g_sharp_locked ? g_sharp_now : (g_keys.sharp_2d >= 0 ? g_keys.sharp_2d : g_sharp_now);

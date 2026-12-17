@@ -102,7 +102,8 @@ has not been exercised with a physical pad yet.
 - Launcher `SETTINGS`: Fullscreen, Widescreen 16:9, **Output upscaler**
   (Off / Auto / Spatial FSR-style / Sharp cubic), and internal render scale
   **Auto** (default: starts at 2x, precompiles 2x/1x, steps down to 1x only
-  if sustained frames miss 60, i.e. 20 of the last 30) or fixed 1x–4x. These
+  if sustained frames miss 60, i.e. 20 of the last 30, and tries 2x again
+  after 30 seconds) or fixed 1x–4x. These
   are saved in `launcher.ini`; the
   resolution and upscaler choices are also written to
   `games/bouncer/keys.ini` (`scale`, `upscaler`), which the runtime uses as

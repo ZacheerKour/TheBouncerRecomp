@@ -202,7 +202,7 @@ device events 0x1100, audio dry 8 times) and an early wrong Auto step-down
 since fixed. Its pacing numbers are not used; capture screenshots separately
 from the real-time pacing route.
 
-### Later scenes on Auto (2026-12-17, `bouncer-4kj`): 60 fps is not held
+### Later scenes on Auto (2026-12-17, `bouncer-4kj`): measured on a busy card, see the next section
 
 `tools/play_on.py` plays the story on from the first fight to the first boss; the
 states were cut from such a run. `tools/rtbench.py --hidden --scale auto
@@ -228,6 +228,33 @@ What this does not prove: the hidden desktop shows no pictures and has no sound
 device, so how a player's screen takes the frames is open. Auto fell to 1x early
 in every scene, also in the first brawl, which held 2x in a visible window the day
 before: not explained yet (`bouncer-f1m`).
+
+### Later scenes again (2026-12-17, `bouncer-f1m`): 60 fps is held, the runs above had a busy card
+
+The same program, states and hidden desktop, a few hours later. Fixed 2x first: the brawl 60.27 fps (301 frames) and the whole train fight
+**59.98 fps** (1501 frames, p99 16.73 ms, worst 17.05 ms, none over 25 ms), with the card 46 to 57 % busy at 2835 MHz. So neither the hidden desktop, the
+window size nor the toolkit slows it. With another game at 4x running beside it (`work/gpu_load.py`), the brawl gives the pattern of
+the table above: 22.7 ms a frame at 2x, then 1x and 16.9 ms. So something else was using the card during those runs; what it was is not proven
+(no run of ours overlaps them; another project's load test was seen on the card at 09:45 the same day), and a low clock would look the same. `rtbench.py` now writes how busy the card is before a run, and warns over 20 %.
+
+With the new Auto (below), 1080p, 1501 frames each, `work/n_*`:
+
+| Scene | fps | p99 ms | worst ms | >25 ms | Auto |
+|---|---:|---:|---:|---:|---|
+| First brawl | 60.30 | 16.66 | 16.83 | 0 | 2x |
+| Versus, four fighters | 60.34 | 16.62 | 19.42 | 0 | 2x |
+| Station platform | 60.13 | 16.85 | 33.36 | 1 | one change |
+| Train roof | 60.16 | 16.81 | 16.85 | 0 | 2x -> 1x in the first half second |
+| Train roof, 4K window | 60.05 | 16.85 | 16.85 | 0 | 2x -> 1x in the first half second |
+
+The first half second after loading the train state is slow at 1x too (16 to 24 ms); not explained. Rates a little over 59.94 come from the test's silent sound device.
+
+GPU time a frame on the train (`PS2_GPU_PROFILE`, frames 89601 to 89620): 6.1 ms at 1x, 8.3 ms at 2x, 25.3 ms at 4x. At 4x the
+longest passes are again full-screen sprites of the blur and glow chain, so the train is no case of its own: 4x is `bouncer-boq`.
+
+**Auto comes back (2026-12-17).** It used to stay at 1x for the rest of the session after one busy moment. Now it tries 2x again after 30
+seconds on time; a try that fails within 10 seconds doubles the wait, and three in a row end the tries (`host/auto_scale.hpp`, tested by
+`tests/auto_scale_test.cpp`). In the game, with the card busy for the start of the run: 2x -> 1x at once, back to 2x later, and the change up cost no frame over 18.8 ms (the one down, under load, 102 ms).
 
 ## Output upscaler matrix (2026-12-16, `PS2_WINDOW_SIZE` + `PS2_UPSCALER`)
 

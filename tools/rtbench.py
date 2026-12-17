@@ -31,6 +31,19 @@ from realtime_report import read_frames, read_log, summarize  # noqa: E402
 DEFAULT_SEGMENTS = "boot:1:3000,title:3001:3390,menu:3391:4400,cutscene:4401:27000,gameplay:27300:50000"
 
 
+def card_before():
+    """How busy the graphics card is before the run. Something else on it once made every scene look three times too slow (2026-12-17)."""
+    time.sleep(2)  # the reading is an average: a run that just ended still counts
+    try:
+        out = subprocess.run(["nvidia-smi", "--query-gpu=utilization.gpu,clocks.gr,pstate", "--format=csv,noheader,nounits"],
+                             capture_output=True, text=True, timeout=10).stdout.splitlines()[0].split(", ")
+    except (OSError, IndexError, subprocess.TimeoutExpired):
+        return None  # no NVIDIA card: nothing to say
+    if int(out[0]) > 20:
+        print(f"WARNING: the graphics card is already {out[0]} % busy: this run measures that program too")
+    return {"busy_percent": int(out[0]), "clock_mhz": int(out[1]), "pstate": out[2]}
+
+
 def run_hidden(args, env, log_path, label, a):
     """The pictures are taken in the first 120 and the last 180 frames, which the default segment leaves out."""
     import hidden_desktop
@@ -101,6 +114,7 @@ def main():
                 args += ["--press", p]
     segments_spec = a.segments if a.segments is not None else (
         f"gameplay:{a.state_frame + (120 if a.hidden else 1)}:{a.frames - (180 if a.hidden else 0)}" if a.load_state else DEFAULT_SEGMENTS)
+    card = card_before()
     t0 = time.perf_counter()
     if a.hidden:
         code = run_hidden(args, env, log_path, label, a)
@@ -118,7 +132,7 @@ def main():
         name, start, end = spec.rsplit(":", 2)
         segments.append(summarize(rows, waits, presents, int(start), int(end), name))
     auto_steps = [line.strip() for line in log_text.splitlines() if "[auto]" in line]
-    report = {"label": label, "scale": a.scale, "frames_requested": a.frames, "auto_steps": auto_steps,
+    report = {"label": label, "scale": a.scale, "frames_requested": a.frames, "auto_steps": auto_steps, "card_before": card,
               "load_state": a.load_state or None, "state_frame": a.state_frame if a.load_state else None,
               "wall_s": round(wall, 3), "exit_code": code,
               "frames_csv": str(frames_path), "log": str(log_path),

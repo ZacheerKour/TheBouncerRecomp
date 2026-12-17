@@ -49,8 +49,8 @@ handoff; keep it under two pages. Open work is in beads (`bd ready`), not here.
 
 | Goal | Status | Next gap |
 |---|---|---|
-| G1 60 fps | Fail: the first brawl, Versus and the station hold 59.3 to 59.8 fps on Auto, the train roof fight (frame 89400) 50 fps, GPU-bound even at 1x (RTX 4070 SUPER, hidden desktop); 4x is 19 fps | `bouncer-f1m`, then `bouncer-boq` |
-| G2 Settings menu | Scripted work done: all 7 pages, rebinding, mouse, device prompts in Options, all Pause menus (English and Japanese) and the game's other menus (English); `devtest.py check` 43/43 | a person playing with it (`bouncer-c3t`) |
+| G1 60 fps | Partial: Auto, 1x and 2x hold 60 in all four fights measured, the train roof included (RTX 4070 SUPER, hidden desktop); 3x 42 fps, 4x 19 fps | `bouncer-boq` (owner) |
+| G2 Settings menu | Scripted work done: all 7 pages, rebinding, mouse, device prompts in Options, all Pause menus (English and Japanese) and the game's other menus (English); `devtest.py check` 43/43 at 2317d82, not yet since | a person playing with it (`bouncer-c3t`) |
 | G3 Launcher | Partial: `Play.cmd` builds the launcher, which builds the game and shows the progress; run by script from a clean clone (`devtest.py setup`) | a person clicks through it (`bouncer-c3t`) |
 | G4 Playtest-ready | Partial: a clean clone builds with only Git and Python on the PC, in a folder with a space, accent and apostrophe, and runs; save, quit, load and play on works by script; no person has played it | `bouncer-c3t` |
 | G5 GitHub-ready | Partial: GitHub still serves the old commits by id | `bouncer-dd3` (owner) |
@@ -114,6 +114,7 @@ handoff; keep it under two pages. Open work is in beads (`bd ready`), not here.
 
 ## Dead ends
 
+- Speed measured while something else uses the graphics card: every scene looked up to three times too slow on 2026-12-17. `rtbench.py` warns; repeat a surprising number before acting on it.
 - Unpacking with Git Bash's `tar`: it cannot read a zip, and new Git for Windows has no `unzip`. `build.sh` hands the toolkit Windows' own `tar.exe`.
 - An absolute path with an apostrophe as an argument of `git`, `clang` and other Windows programs in Git Bash: it is not translated. Use relative paths in scripts.
 - The toolkit's `setup.sh` in the GitHub workflow: frippery.org (BusyBox) answers some of GitHub's runners with 403, and it unpacks with the wrong `tar` (above). The workflow gets the compiler only.
@@ -141,20 +142,22 @@ handoff; keep it under two pages. Open work is in beads (`bd ready`), not here.
 - `work/gameplay.state` loads to the title screen, not gameplay: every number from it was
   wrong. Headless speed is not a frame rate.
 - Auto scale starting at 4x: each live change recompiled the shaders (1.3 s). It starts at
-  2x now and drops to 1x only when 20 of 30 frames are late.
+  2x, drops to 1x when 20 of 30 frames are late, and tries 2x again after 30 s (`host/auto_scale.hpp`).
 - `work/g1_story_73600.state` is the end of the station fight: Points Exchange after about 15 s.
 - More about speed and saves: end of `PORT_GOALS.md`.
 
 ## Next step
 
-Closed on 2026-12-17: `bouncer-961` (upscaler pictures), `bouncer-oiq` (first build in the launcher), `bouncer-4kj` (heavier scene: found and measured).
+**First: `bouncer-f1m` needs one full `devtest.py check` on a free graphics card.** Its last commit (Auto goes back to 2x) has no 43/43: 29, 42, 41 and 41 of 43 on 2026-12-17, while another
+project's `gpu_load.py` kept the card at 100 % for most of the time. What failed in the last two is the pair of Pause menu checks with real keys in a fight window (`pause_window`); that fits the load, but is not
+proven to be only that. Look at `nvidia-smi` before and after the run. If they fail on a free card, suspect `host/auto_scale.hpp`. The rest of that bead is done: the train roof holds 60 fps, the slow
+runs had a busy card (`PERF_BASELINE.md`, "Later scenes again").
 Public `origin/main` is at 716fab1; what came after is local only. Ask before the next push.
-Next without a person: `bouncer-f1m`, the train roof fight at 50 fps. First find out why Auto fell to 1x in every scene on the hidden desktop, the first
-brawl included (the card's clock in the first second? the desktop?); then `PS2_GPU_PROFILE` on the train scene at 1x and 2x to see which passes cost the time.
-It may be the blur and glow chain of `bouncer-boq`, and one fix for both.
+**Next without a person: `bouncer-7sw`, native 16:9**, which the owner asked for on 2026-12-17 ("not just stretching the picture"). One float gives a correct 16:9 scene in all four
+fights; the HUD is still stretched. `docs/WIDESCREEN.md` has the addresses, the design in six steps and the started patch `work/wide/wide_wip.patch`. Start with
+step 2 and 3: the probes in `src/pcsettings/probes.txt`, and look which of them fire in which scene. It replaces the launcher's "Widescreen 16:9", so that is no longer a question to the owner.
 Waiting for the owner or a person:
 1. `bouncer-c3t`: the playtest (`docs/PLAYTEST.md`), with sound, feel, a real pad, and clicking through `Play.cmd` and the launcher.
 2. `bouncer-boq`: may 3x and 4x stay offered below 60 fps?
 3. `bouncer-dd3`: GitHub still serves the old commits by id: the owner asks GitHub Support, or creates the repository again.
 4. `bouncer-oyc`: needs a PS2 or PCSX2 to compare with.
-5. The launcher's "Widescreen 16:9" only stretches the picture. Proposed: call it "Stretch to 16:9".
