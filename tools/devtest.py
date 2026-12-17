@@ -228,6 +228,8 @@ def pictures(name, frames, presses, scene="options", **more):
     shutil.rmtree(folder, ignore_errors=True)
     folder.mkdir(parents=True)
     at = [a for f in frames for a in ("--frame-at", str(start + f))]
+    if (keys := more.get("keys")) and not keys.exists():
+        keys.write_text("scale = 2\n", encoding="utf-8")  # Auto goes to 1x on a busy PC, and then no picture is like another
     run(name, max(frames) + 2, presses, "--frames-dir", str(folder), *at, scene=scene, **more)
     return [Image.open(folder / f"frame_{start + f:05d}.ppm").convert("RGB") for f in frames]
 
@@ -297,6 +299,29 @@ def check():
         expect(f"Japanese menus, {scene} scene: the prompts name the keys, and our pages are as in English",
                [english[0].tobytes() != theirs[0].tobytes(), strips[0] == strips[1], *(x.tobytes() == y.tobytes() for x, y in zip(english[1:], theirs[1:]))], [True] * 4)
         keys.unlink(missing_ok=True)
+
+    # the game's other screens: the line of LOAD & SAVE is that of SOUND SETTINGS (whose bar is written another way), those of the Survival menus are as in the Options
+    def strip(picture):  # compare even frames with even ones: the odd ones are a line lower
+        return picture.crop((0, picture.height * 415 // 448, *picture.size)).tobytes()
+
+    def coloured(picture):  # the symbols are, the words are grey
+        red, green, blue = picture.crop((0, picture.height * 415 // 448, *picture.size)).split()
+        return max(ImageChops.difference(green, other).getextrema()[1] for other in (red, blue)) > 20
+
+    to_load = ["10:right", "40:cross"]
+    load = pictures("load_keys", (150,), to_load, keys=keys)[0]
+    keys.unlink()
+    symbols = pictures("load_symbols", (150,), to_load)[0]
+    menu, sound = pictures("sound_keys", (6, 150), ["10:down", "40:cross"], keys=keys)
+    keys.unlink()
+    expect("LOAD & SAVE names the keys, and shows the console's symbols without them",
+           [strip(load) == strip(sound), coloured(load), coloured(symbols)], [True, False, True])
+    modes, fighters = pictures("survival_keys", (3940, 4060), SCENES["survival"][1][:-1], "boot", keys=keys)
+    keys.unlink()
+    expect("so do the menus of Survival Mode", [strip(modes) == strip(menu), strip(fighters) == strip(load)], [True] * 2)
+    device = pictures("load_devices", (150, 260, 450), [], keys=keys, pad=["10 button 0 dpright 6", "40 button 0 a 6", "200 mouse 300 300", "210 mouse 340 320", "400 button 0 dpleft 6"])
+    keys.unlink()
+    expect("and the line changes with the device: controller, mouse, controller", [strip(device[0]) != strip(load), strip(device[0]) != strip(device[1]), strip(device[0]) == strip(device[2])], [True] * 3)
 
     loudness = []  # of the sounds of moving through the menu: the Options screen has no music
     presses, end = timed(TO_MENU + " down" * 12)

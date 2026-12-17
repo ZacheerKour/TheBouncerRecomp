@@ -242,3 +242,34 @@ It replaces the hooks proposed in section 7: fewer are needed, because the game 
 - **Words** (pointers): Confirm `*0x345AE0`, Exit `*0x345AE4`, Cancel `*0x345AEC`, the colon `*0x345CD8`; many screens use these. Only the Pause
   prompts use START `*0x345B0C` and "Return to PAUSE MENU" `*0x345B20`.
 - **Our Options page with symbols** shows "Confirm" and "Exit" in English: `0x346F78` is not the language there. Our pages are in English too.
+
+## 14. Prompts of the game's other screens (2026-12-16, English only; `device_bar`, `kBarHooks` and `on_probe` in `bouncer_menu.cpp`)
+
+A prompt bar is an array of layout entries (0x3C each): its texts, then their symbols in the same order (+4 = `0x0E` Cross, `0x0D` Triangle,
+`0x0F` Square), then an entry without bit 31. A Japanese bar has flag `0x400`. Each screen chooses a bar, has its address in a register, and then
+copies and draws one entry after another, every frame. The hook there puts the address of a bar of ours (`0xE0500`, its line at `0xE0700`) in the
+register: the game's data stays as it is, so there is nothing to put back for a device with the symbols. The line is built from the game's own words.
+
+| Hook | Register | Screen | Seen with keys |
+|---|---|---|---|
+| `0x22F604`, `0x22F748` | `s3` | LOAD & SAVE from everywhere; the second one only says Confirm | yes |
+| `0x22595C` | `v1` | LANGUAGE SELECTION | yes |
+| `0x225108` (list, `0x34C900`) | | the same while it opens and closes | yes |
+| `0x26769C` | `s5` | CONTROLLER SETTINGS; its bar `0x3577F0` has a third text, shown with cursor 1 only, that the game fills in (`*0x35723C`) | yes, not the third text |
+| `0x246D38` | `a0` | Story Mode | yes |
+| `0x24CB58` | `s4` | Versus Mode: multitap, modes, settings, stage | yes |
+| `0x256DA8` | `a0` | Survival Mode | yes |
+| `0x25C22C` | `a1` | choice of fighters in Versus and Survival | yes |
+| `0x27104C` | `a0` | Survival rankings, and the name for them (Confirm, Undo) | rankings |
+| `0x211A08` (list, `0x3484A4`) | | Bouncer Points Exchange | yes |
+| `0x20DA60` | | the story's character selection: text `*0x346348`, symbol entry `0x346184` | forced |
+| `0x2289E8`, `0x228C30` | | memory card messages: lines `*0x34CE38` (Yes, No) and `*0x34CE54` (press START) | no (`bouncer-hs6.8`) |
+
+- **Fixed counts:** some screens draw four or two entries whatever the bar has, and the controller page writes into its third. Entries 1 to 3 of ours
+  are empty texts at x 1200.
+- **All of these call `menu_frame`** (not the START message), so Enter, Esc and the mouse do what the line says. In a menu Square is Tab or a middle
+  click: its key in play, the left button, confirms there. Esc is not Start on these screens.
+- **Forced** means a copy of the Options state with another task in the slot of the active one (`0x346F30`): `work/re/prompt_find.py force_skills`.
+  The table of tasks is at `0x346F20`.
+- **Still symbols:** "Test sensitivity" inside CONTROLLER SETTINGS (`bouncer-hs6.7`) and the picture "Press START button" on the title (`bouncer-hs6.6`).
+- **Odd and even frames** of these screens are a line apart (interlaced): compare even ones with even ones.

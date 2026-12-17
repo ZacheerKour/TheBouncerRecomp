@@ -36,6 +36,8 @@ handoff; keep it under two pages. Open work is in beads (`bd ready`), not here.
   means that our code places the clicks itself (`pointer()`, `press_confirm()`).
 - Prompts: `write_prompts` changes the game's own prompt entries in guest RAM, with
   `port_settings::prompt()`. An empty prompt (PlayStation pad, or no window) keeps the symbols.
+- The game's other screens: hooks where each has chosen its prompt bar put one of ours in the register (`device_bar`, `kBarHooks`; `OPTIONS_MENU_RE.md`
+  section 14). They call `menu_frame` too. In a menu, Square is Tab or a middle click.
 - Japanese menus draw other prompt entries: `write_japanese` (`OPTIONS_MENU_RE.md` section 13).
 - Where the Pause menus are used: 1 story fights, 2 (SKIP) story movies, 3 Survival and Versus.
 - Layout units are not picture lines: picture y = layout y * 11 / 12 - 3, of 448.
@@ -45,7 +47,7 @@ handoff; keep it under two pages. Open work is in beads (`bd ready`), not here.
 | Goal | Status | Next gap |
 |---|---|---|
 | G1 60 fps | Auto, 1x and 2x hold 59.9 to 60.3 fps in the first brawl (RTX 4070 SUPER); 4x is 19 fps | `bouncer-boq`; game clock against a wall clock; a heavier scene |
-| G2 Settings menu | Scripted work done: all 7 pages, rebinding, mouse, device prompts in Options and all Pause menus, English and Japanese; `devtest.py check` 32/32 | a person playing with it (`bouncer-c3t`); prompts on the game's other screens (`bouncer-hs6.5`) |
+| G2 Settings menu | Scripted work done: all 7 pages, rebinding, mouse, device prompts in Options, all Pause menus (English and Japanese) and the game's other menus (English); `devtest.py check` 35/35 | a person playing with it (`bouncer-c3t`); three small prompt leftovers (`bouncer-hs6.6` to `.8`) |
 | G3 Launcher | Partial | setup progress in the launcher; spaces and accents in paths |
 | G4 Playtest-ready | Partial: save, quit, load and play on works by script; no person has played it | `bouncer-c3t` |
 | G5 GitHub-ready | Partial: a private path in old history | `bouncer-dd3` (owner) |
@@ -85,7 +87,7 @@ handoff; keep it under two pages. Open work is in beads (`bd ready`), not here.
   rebinding, clicks and prompts. Controller rebinding and hover run on the dummy drivers
   with a virtual controller and mouse (`run(..., pad=[...])`, `PS2_PAD_SCRIPT`).
 - Not proven by it: the visible pointer (pictures do not have it), dragging a slider, the
-  wheel, clicks with Overscan Crop on, a real pad of any make, Vulkan, Mute in Background, rumble and dead zone on a real pad, the mouse
+  wheel, clicks with Overscan Crop on, a real pad of any make, Vulkan, Mute in Background, rumble and dead zone on a real pad, Tab and a middle click as Square, the mouse
   stick settings in play (they are only shown to be saved), and how anything sounds or feels.
 - `python tools/devtest.py shot <name> "<frames>" <frame:button> ...` gives a picture sheet.
   `--boot` starts at power-on. Example, the Graphics page: `shot graphics "280"
@@ -104,6 +106,7 @@ handoff; keep it under two pages. Open work is in beads (`bd ready`), not here.
 
 ## Dead ends
 
+- Comparing pictures with the render scale on Auto: a busy PC drops one run to 1x. `pictures()` pins it to 2x. Odd frames are a line lower than even ones.
 - The small window cannot show the upscaler: a 2x picture is larger than 960x720 and is
   shrunk. Compare in full screen, on the DEFAULT and BACK buttons (the heading is too dark).
 - The thin font has no dark colour: greyed-out values are drawn with less alpha.
@@ -130,5 +133,6 @@ handoff; keep it under two pages. Open work is in beads (`bd ready`), not here.
 
 The owner's PC Settings menu is in the Options and the Pause menus (`bouncer-hs6.4`, closed with its evidence), and pictures of
 it were sent on 2026-12-16. What is left of it needs a person: sound, feel, a real pad (`devtest.py window`, ask first). Next:
-1. `bouncer-hs6.5`: LOAD & SAVE and the game's other screens still show the console's symbols with keys or a mouse. English only.
+1. `bouncer-hs6.7`: the Square symbol in "Test sensitivity", and a first real press of Tab and the middle click. Then `.6` (title) and `.8` (card messages).
+   `bouncer-hs6.5` (LOAD & SAVE and the other screens) is done; `work/re/prompt_find.py` has a scripted route with a picture sheet for each screen.
 2. Then the other goals in the table, by `bd ready`.

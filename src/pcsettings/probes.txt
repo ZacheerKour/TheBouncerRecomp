@@ -26,3 +26,19 @@
 21dffc
 21b0ac
 21b0f0
+# where the game's other screens have chosen their prompt bar: kBarHooks
+22595c
+22f604
+22f748
+246d38
+24cb58
+256da8
+25c22c
+26769c
+27104c
+# and the prompts that are not such a bar
+211a08
+225108
+20da60
+2289e8
+228c30

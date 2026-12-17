@@ -41,7 +41,8 @@ constexpr Pause kPauses[] = {{0x219DA8, 0x21BF50, 0x21B6A4, 0x21C130, 0x21A2D4, 
 bool g_paused = false;  // the menu on the screen is a Pause menu, not the Options: their art is not loaded then
 
 // RAM below the game that is zero in every save state looked at; one entry, string and text style, used up by each call
-constexpr std::uint32_t kEntry = 0xE0000, kText = 0xE0100, kStyle = 0xE0200, kPrompts = 0xE0300, kNoText = 0xE0400;
+constexpr std::uint32_t kEntry = 0xE0000, kText = 0xE0100, kStyle = 0xE0200, kPrompts = 0xE0300, kNoText = 0xE0400,
+                        kBar = 0xE0500, kLine = 0xE0700;  // (of the prompts of the game's other screens)
 constexpr std::size_t kTextMax = (kStyle - kText) / 2;
 
 struct Box {
@@ -110,7 +111,7 @@ struct Painter {
         guest_call(c, 0x204870, {kStyle, self, kText}, {x, y});
         guest_call(c, 0x204850, {kStyle, 2});
     }
-    static void write(const char *s, std::uint32_t at = kText) {
+    static std::uint32_t write(const char *s, std::uint32_t at = kText) {  // returns where the string ends
         const std::uint32_t end = at + 2 * (kTextMax - 1);
         for (; *s && at < end; ++s) {
             int row = 0, column = 0;
@@ -119,6 +120,7 @@ struct Painter {
             st8(at++, static_cast<std::uint8_t>(0xA0 + column));
         }
         st16(at, 0);
+        return at;
     }
 };
 
@@ -144,7 +146,7 @@ void number(std::uint32_t at, float value) { st32(at, std::bit_cast<std::uint32_
 // With Japanese menus the game draws other entries and puts its own words in the first two while it does. So for a device without the
 // symbols those two go off the screen, and the third, a symbol, becomes a copy of the English line or, with symbols, of the English symbol.
 void write_japanese(std::uint32_t entries, float first, float second, std::uint32_t source, float symbol) {
-    const bool symbols = port_settings::prompt(false).empty();
+    const bool symbols = port_settings::prompt(keymap::Cross).empty();
     const std::uint32_t third = entries + 0x78;
     number(entries + 8, symbols ? first : 1200.0f), number(entries + 0x3C + 8, symbols ? second : 1200.0f);
     for (std::uint32_t at = 0; at < 0x3C; at += 4) st32(third + at, ld32(source + at));
@@ -156,7 +158,7 @@ void write_japanese(std::uint32_t entries, float first, float second, std::uint3
 void write_prompts(bool back) {
     static constexpr struct { std::uint32_t entries, text; const char *word; std::uint32_t japanese; float first, cross; } kBars[] = {
         {0x3509C8, 0x382E58, "Exit", 0x350AF8, 486, 460}, {0x350C28, 0x382E68, "Cancel", 0x350D58, 442, 416}};
-    const std::string yes = port_settings::prompt(false), no = port_settings::prompt(true);
+    const std::string yes = port_settings::prompt(keymap::Cross), no = port_settings::prompt(keymap::Triangle);
     std::uint32_t text = kPrompts;
     st16(kNoText, 0);
     for (const auto &bar : kBars) {
@@ -176,7 +178,7 @@ void write_prompts(bool back) {
 // The same for the Pause menu: one text on its top page; on the others two and the symbol of Triangle.
 void write_pause_prompts(bool top, bool back) {
     constexpr std::uint32_t kTop = 0x349918, kFirst = 0x349A08, kSecond = kFirst + 0x3C, kSymbol = kSecond + 0x3C;
-    const std::string yes = port_settings::prompt(false), no = port_settings::prompt(true);
+    const std::string yes = port_settings::prompt(keymap::Cross), no = port_settings::prompt(keymap::Triangle);
     const bool symbols = yes.empty();
     st16(kNoText, 0);
     if (symbols) Painter::write(" : Back", kPrompts);
@@ -196,6 +198,58 @@ void write_pause_prompts(bool top, bool back) {
     st32(kStartWords, symbols ? 0x37F330 : kPrompts);
     st32(kBackWords, back ? ld32(kBackWord) : 0x37F3A0);
     write_japanese(0x349AF8, back ? 320.0f : 194.0f, 320, symbols ? kSymbol : kSecond, back ? 555.0f : 430.0f);
+}
+
+// --- the prompts of the game's other screens (docs/OPTIONS_MENU_RE.md section 14) ---
+
+std::uint32_t append(std::uint32_t from, std::uint32_t to) {  // a string of the game's
+    while (const std::uint16_t letter = ld16(from)) st16(to, letter), from += 2, to += 2;
+    st16(to, 0);
+    return to;
+}
+
+// The prompt bar to draw in place of one of the game's: the same words in one line, with the names of the keys for the symbols. The game's
+// own for a device with the symbols, and with Japanese menus. A bar is a list of texts and then their symbols, in the same order.
+std::uint32_t device_bar(std::uint32_t bar) {
+    constexpr std::uint32_t kJapanese = 0x400, kControllerBar = 0x3577F0, kSensitivity = 0x35723C;  // the game fills in the third text of that bar
+    if (port_settings::prompt(keymap::Cross).empty() || ld32(bar) & kJapanese) return bar;
+    std::uint32_t text = bar, symbol = bar, end = kLine;
+    while (ld32(symbol) & 1) symbol += 0x3C;
+    for (; ld32(symbol) >> 31; text += 0x3C, symbol += 0x3C) {
+        const std::uint32_t id = ld32(symbol + 4);
+        if (id == 0x0F && bar == kControllerBar && ld32(kCursor) != 1) break;  // shown on that row only
+        if (end != kLine) end = Painter::write("    ", end);
+        end = Painter::write(pcs::in_font(port_settings::prompt(id == 0x0E ? keymap::Cross : id == 0x0D ? keymap::Triangle : keymap::Square)).c_str(), end);
+        const std::uint32_t words = ld32(text + 0x20);
+        end = append(ld16(words) ? words : ld32(kSensitivity), end);
+    }
+    if (end == kLine) return bar;
+    // some screens draw a fixed number of entries, up to four, and put their own words in the third: those go off the screen
+    st16(kNoText, 0);
+    for (std::uint32_t i = 0; i < 4; ++i) {
+        const std::uint32_t entry = kBar + i * 0x3C;
+        for (std::uint32_t at = 0; at < 0x3C; at += 4) st32(entry + at, ld32(bar + at));
+        st32(entry, 0x80000021);  // right-aligned
+        number(entry + 8, i ? 1200.0f : 32.0f), number(entry + 0x10, 598.0f);
+        st32(entry + 0x20, i ? kNoText : kLine);
+    }
+    const float scale = std::min(0.8f, 598.0f / (13.0f * static_cast<float>((end - kLine) / 2)));  // (as in Painter::fitted)
+    number(kBar + 0x18, scale), number(kBar + 0x0C, 455 + 10 * (0.8f - scale));
+    st32(kBar + 4 * 0x3C, 0);
+    return kBar;
+}
+
+// Where these screens have just chosen their bar, and the register with it
+constexpr struct { std::uint32_t pc; int reg; } kBarHooks[] = {
+    {0x22595C, 3}, {0x22F604, 19}, {0x22F748, 19}, {0x246D38, 4}, {0x24CB58, 20}, {0x256DA8, 4}, {0x25C22C, 5}, {0x26769C, 21}, {0x27104C, 4}};
+
+// Points a text of the game's at a line of ours for a device without the symbols, and back.
+void write_line(std::uint32_t pointer, std::uint32_t original, const std::string &before, std::uint32_t words, const std::string &name) {
+    if (!name.empty()) {
+        const std::uint32_t end = Painter::write(pcs::in_font(before).c_str(), kLine);
+        if (words) append(words, end);
+    }
+    st32(pointer, name.empty() ? original : kLine);
 }
 
 // --- the tile on the game's top page ---
@@ -521,7 +575,31 @@ void on_probe(Cpu &c, std::uint32_t pc) {
     for (const Pause &menu : kPauses)
         for (const std::uint32_t at : {menu.begins, menu.tile, menu.steer, menu.framing, menu.page, menu.done})
             if (pc == at) return pause_probe(c, pc, menu);
+    for (const auto &bar : kBarHooks)
+        if (pc == bar.pc) {
+            port_settings::menu_frame(false);
+            c.r[bar.reg].sd[0] = device_bar(c.r[bar.reg].w[0]);
+            return;
+        }
     switch (pc) {
+    // two screens that find their bar in a list begin to draw: Bouncer Points Exchange, and LANGUAGE SELECTION while it opens and closes
+    case 0x211A08: return port_settings::menu_frame(false), st32(0x3484A4, device_bar(0x347238));
+    case 0x225108: return port_settings::menu_frame(false), st32(0x34C900, device_bar(0x34BD60));
+    case 0x20DA60: {  // the story's character selection: one prompt, "Display/hide EXTRA SKILLS" with Square
+        const std::string name = port_settings::prompt(keymap::Square);
+        port_settings::menu_frame(false);
+        for (const std::uint32_t size : {0x346194, 0x346198}) number(size, name.empty() ? 25.0f : 0.0f);
+        return write_line(0x346348, 0x380F50, name, 0x380F50, name);
+    }
+    case 0x2289E8: {  // "Do you want to commence the game anyway?", Yes or No
+        const std::string yes = port_settings::prompt(keymap::Cross);
+        port_settings::menu_frame(false);
+        return write_line(0x34CE38, 0x382690, "(" + yes + " : Yes   " + port_settings::prompt(keymap::Triangle) + " : No)", 0, yes);
+    }
+    case 0x228C30: {  // "To commence the game anyway, press the START button": no menu, so the key is the one of the game
+        const std::string start = port_settings::prompt(keymap::Start);
+        return write_line(0x34CE54, 0x382868, "press " + start + ".)", 0, start);
+    }
     case 0x240058: {  // the Options screen's frame begins
         const std::uint32_t page = ld32(kPage);
         g_paused = false;
