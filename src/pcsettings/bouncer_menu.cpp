@@ -42,7 +42,7 @@ bool g_paused = false;  // the menu on the screen is a Pause menu, not the Optio
 
 // RAM below the game that is zero in every save state looked at; one entry, string and text style, used up by each call
 constexpr std::uint32_t kEntry = 0xE0000, kText = 0xE0100, kStyle = 0xE0200, kPrompts = 0xE0300, kNoText = 0xE0400,
-                        kBar = 0xE0500, kLine = 0xE0700;  // (of the prompts of the game's other screens)
+                        kBar = 0xE0500, kLine = 0xE0700, kRowLine = 0xE0900;  // (of the prompts of the game's other screens)
 constexpr std::size_t kTextMax = (kStyle - kText) / 2;
 
 struct Box {
@@ -208,10 +208,12 @@ std::uint32_t append(std::uint32_t from, std::uint32_t to) {  // a string of the
     return to;
 }
 
+constexpr std::uint32_t kSensitivity = 0x384348;  // " : Test sensitivity"
+
 // The prompt bar to draw in place of one of the game's: the same words in one line, with the names of the keys for the symbols. The game's
 // own for a device with the symbols, and with Japanese menus. A bar is a list of texts and then their symbols, in the same order.
 std::uint32_t device_bar(std::uint32_t bar) {
-    constexpr std::uint32_t kJapanese = 0x400, kControllerBar = 0x3577F0, kSensitivity = 0x35723C;  // the game fills in the third text of that bar
+    constexpr std::uint32_t kJapanese = 0x400, kControllerBar = 0x3577F0;  // the game fills in the third text of that bar
     if (port_settings::prompt(keymap::Cross).empty() || ld32(bar) & kJapanese) return bar;
     std::uint32_t text = bar, symbol = bar, end = kLine;
     while (ld32(symbol) & 1) symbol += 0x3C;
@@ -221,7 +223,7 @@ std::uint32_t device_bar(std::uint32_t bar) {
         if (end != kLine) end = Painter::write("    ", end);
         end = Painter::write(pcs::in_font(port_settings::prompt(id == 0x0E ? keymap::Cross : id == 0x0D ? keymap::Triangle : keymap::Square)).c_str(), end);
         const std::uint32_t words = ld32(text + 0x20);
-        end = append(ld16(words) ? words : ld32(kSensitivity), end);
+        end = append(ld16(words) ? words : kSensitivity, end);
     }
     if (end == kLine) return bar;
     // some screens draw a fixed number of entries, up to four, and put their own words in the third: those go off the screen
@@ -250,6 +252,21 @@ void write_line(std::uint32_t pointer, std::uint32_t original, const std::string
         if (words) append(words, end);
     }
     st32(pointer, name.empty() ? original : kLine);
+}
+
+// The row "Test sensitivity" of CONTROLLER SETTINGS: a symbol and a text, between the edge of the row and its gauge.
+void write_sensitivity_row() {
+    constexpr std::uint32_t kPointer = 0x35723C, kSymbol = 0x358434, kRow = 0x35859C, kInJapanese = 0x346F78;
+    const std::string name = ld32(kInJapanese) == 1 ? "" : port_settings::prompt(keymap::Square);
+    const bool symbol = name.empty();
+    float scale = 0.8f;
+    if (!symbol) {
+        const std::uint32_t end = append(kSensitivity, Painter::write(pcs::in_font(name).c_str(), kRowLine));
+        scale = std::min(scale, 182.0f / (11.0f * static_cast<float>((end - kRowLine) / 2)));  // a letter is about 11 wide at scale 1
+    }
+    st32(kPointer, symbol ? kSensitivity : kRowLine);
+    number(kSymbol + 0x10, symbol ? 25.0f : 0.0f), number(kSymbol + 0x14, symbol ? 25.0f : 0.0f);
+    number(kRow + 8, symbol ? 262.0f : 238.0f), number(kRow + 0x0C, 239 + 10 * (0.8f - scale)), number(kRow + 0x18, scale);
 }
 
 // --- the tile on the game's top page ---
@@ -578,6 +595,7 @@ void on_probe(Cpu &c, std::uint32_t pc) {
     for (const auto &bar : kBarHooks)
         if (pc == bar.pc) {
             port_settings::menu_frame(false);
+            if (pc == 0x26769C) write_sensitivity_row();
             c.r[bar.reg].sd[0] = device_bar(c.r[bar.reg].w[0]);
             return;
         }
@@ -600,6 +618,9 @@ void on_probe(Cpu &c, std::uint32_t pc) {
         const std::string start = port_settings::prompt(keymap::Start);
         return write_line(0x34CE54, 0x382868, "press " + start + ".)", 0, start);
     }
+    case 0x29BF90:  // a movie's next picture: the title, with its "Press START button", is the end of \MOVIE1\DEMO.DAT
+        if (const std::uint32_t name = ld32(0x391710) + 0x17E000; ld32(name + 8) == 0x4D45445C && ld32(name + 12) == 0x41442E4F) port_settings::title_frame();
+        return;
     case 0x240058: {  // the Options screen's frame begins
         const std::uint32_t page = ld32(kPage);
         g_paused = false;

@@ -38,6 +38,7 @@ handoff; keep it under two pages. Open work is in beads (`bd ready`), not here.
   `port_settings::prompt()`. An empty prompt (PlayStation pad, or no window) keeps the symbols.
 - The game's other screens: hooks where each has chosen its prompt bar put one of ours in the register (`device_bar`, `kBarHooks`; `OPTIONS_MENU_RE.md`
   section 14). They call `menu_frame` too. In a menu, Square is Tab or a middle click.
+  The title's "Press START button" is part of a film and names no key; Enter is START there (`title_frame`).
 - Japanese menus draw other prompt entries: `write_japanese` (`OPTIONS_MENU_RE.md` section 13).
 - Where the Pause menus are used: 1 story fights, 2 (SKIP) story movies, 3 Survival and Versus.
 - Layout units are not picture lines: picture y = layout y * 11 / 12 - 3, of 448.
@@ -47,7 +48,7 @@ handoff; keep it under two pages. Open work is in beads (`bd ready`), not here.
 | Goal | Status | Next gap |
 |---|---|---|
 | G1 60 fps | Auto, 1x and 2x hold 59.9 to 60.3 fps in the first brawl (RTX 4070 SUPER); 4x is 19 fps | `bouncer-boq`; game clock against a wall clock; a heavier scene |
-| G2 Settings menu | Scripted work done: all 7 pages, rebinding, mouse, device prompts in Options, all Pause menus (English and Japanese) and the game's other menus (English); `devtest.py check` 35/35 | a person playing with it (`bouncer-c3t`); three small prompt leftovers (`bouncer-hs6.6` to `.8`) |
+| G2 Settings menu | Scripted work done: all 7 pages, rebinding, mouse, device prompts in Options, all Pause menus (English and Japanese) and the game's other menus (English); `devtest.py check` 41/41 | a person playing with it (`bouncer-c3t`) |
 | G3 Launcher | Partial | setup progress in the launcher; spaces and accents in paths |
 | G4 Playtest-ready | Partial: save, quit, load and play on works by script; no person has played it | `bouncer-c3t` |
 | G5 GitHub-ready | Partial: a private path in old history | `bouncer-dd3` (owner) |
@@ -87,12 +88,12 @@ handoff; keep it under two pages. Open work is in beads (`bd ready`), not here.
   rebinding, clicks and prompts. Controller rebinding and hover run on the dummy drivers
   with a virtual controller and mouse (`run(..., pad=[...])`, `PS2_PAD_SCRIPT`).
 - Not proven by it: the visible pointer (pictures do not have it), dragging a slider, the
-  wheel, clicks with Overscan Crop on, a real pad of any make, Vulkan, Mute in Background, rumble and dead zone on a real pad, Tab and a middle click as Square, the mouse
+  wheel, clicks with Overscan Crop on, a real pad of any make, Vulkan, Mute in Background, rumble and dead zone on a real pad, the memory card messages in the course of a game (they are forced), the mouse
   stick settings in play (they are only shown to be saved), and how anything sounds or feels.
 - `python tools/devtest.py shot <name> "<frames>" <frame:button> ...` gives a picture sheet.
   `--boot` starts at power-on. Example, the Graphics page: `shot graphics "280"
   10:down 40:down 90:cross 205:down 220:cross`.
-  `--fight`, `--movie`, `--survival` and `--versus` start in play, where `start` opens the Pause menu:
+  `--select` is the story's character selection, `--title` the title. `--fight`, `--movie`, `--survival` and `--versus` start in play, where `start` opens the Pause menu:
   `shot p "100" --fight 20:start 50:down 65:cross`. `--japanese` has the game's menus in Japanese.
 - The fight checks need `work/g1_brawl.state`, which is ignored and only on this computer.
 - `python tools/devtest.py window` is a visible window for a person. Ask the owner first.
@@ -106,6 +107,8 @@ handoff; keep it under two pages. Open work is in beads (`bd ready`), not here.
 
 ## Dead ends
 
+- Naming the key on the title: the words are in the film's pictures, and the game's font is not in RAM while a film plays.
+- A crop given in 640x448 units on a picture of `pictures()`: those are 1280x896 with keys. Use `area()` in `check`.
 - Comparing pictures with the render scale on Auto: a busy PC drops one run to 1x. `pictures()` pins it to 2x. Odd frames are a line lower than even ones.
 - The small window cannot show the upscaler: a 2x picture is larger than 960x720 and is
   shrunk. Compare in full screen, on the DEFAULT and BACK buttons (the heading is too dark).
@@ -131,8 +134,8 @@ handoff; keep it under two pages. Open work is in beads (`bd ready`), not here.
 
 ## Next step
 
-The owner's PC Settings menu is in the Options and the Pause menus (`bouncer-hs6.4`, closed with its evidence), and pictures of
-it were sent on 2026-12-16. What is left of it needs a person: sound, feel, a real pad (`devtest.py window`, ask first). Next:
-1. `bouncer-hs6.7`: the Square symbol in "Test sensitivity", and a first real press of Tab and the middle click. Then `.6` (title) and `.8` (card messages).
-   `bouncer-hs6.5` (LOAD & SAVE and the other screens) is done; `work/re/prompt_find.py` has a scripted route with a picture sheet for each screen.
-2. Then the other goals in the table, by `bd ready`.
+The owner's PC Settings menu and the device prompts are done as far as scripts can tell (`bouncer-hs6.4` to `.8`, closed with their evidence). What is
+left of them needs a person: sound, feel, a real pad (`devtest.py window`, ask first). Next, by `bd ready`:
+1. `bouncer-3ie`: `build.sh` fails on a submodule that is already patched. Small, and in the way of `bouncer-c3t`.
+2. `bouncer-b8r`: the Upscaler row, where Off = Sharp and Auto = Spatial with the default look. Then `bouncer-boq` (4x at 19 fps).
+3. `bouncer-c3t`: the clean-clone build in a path with spaces; the playtest itself needs a person. `bouncer-dd3` needs the owner.

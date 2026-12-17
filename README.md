@@ -84,7 +84,7 @@ in that file or through the F1 overlay's Controls page):
 | Cross / Circle / Square / Triangle | `Space` or `Enter` / `E` or Middle Mouse / Left Mouse / Right Mouse |
 | L1 / R1 / L2 / R2 | `Left Shift` or Mouse X2 / `F` / `Q` / `R` |
 | L3 / R3 | `X` / `C` |
-| Start / Select | `Esc` / `Tab` or `Backspace` |
+| Start / Select | `Esc` (on the title `Enter` too) / `Tab` or `Backspace` |
 | Fullscreen | `F11` (also in the launcher) |
 | Quick menu (interim PC Settings overlay) | `F1`; on a controller hold Select then Start |
 | Picture look | `F2` |

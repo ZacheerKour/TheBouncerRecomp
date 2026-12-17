@@ -255,15 +255,15 @@ register: the game's data stays as it is, so there is nothing to put back for a 
 | `0x22F604`, `0x22F748` | `s3` | LOAD & SAVE from everywhere; the second one only says Confirm | yes |
 | `0x22595C` | `v1` | LANGUAGE SELECTION | yes |
 | `0x225108` (list, `0x34C900`) | | the same while it opens and closes | yes |
-| `0x26769C` | `s5` | CONTROLLER SETTINGS; its bar `0x3577F0` has a third text, shown with cursor 1 only, that the game fills in (`*0x35723C`) | yes, not the third text |
+| `0x26769C` | `s5` | CONTROLLER SETTINGS; its bar `0x3577F0` has a third text, shown with cursor 1 only, that the game fills in (`*0x35723C`) | yes |
 | `0x246D38` | `a0` | Story Mode | yes |
 | `0x24CB58` | `s4` | Versus Mode: multitap, modes, settings, stage | yes |
 | `0x256DA8` | `a0` | Survival Mode | yes |
 | `0x25C22C` | `a1` | choice of fighters in Versus and Survival | yes |
 | `0x27104C` | `a0` | Survival rankings, and the name for them (Confirm, Undo) | rankings |
 | `0x211A08` (list, `0x3484A4`) | | Bouncer Points Exchange | yes |
-| `0x20DA60` | | the story's character selection: text `*0x346348`, symbol entry `0x346184` | forced |
-| `0x2289E8`, `0x228C30` | | memory card messages: lines `*0x34CE38` (Yes, No) and `*0x34CE54` (press START) | no (`bouncer-hs6.8`) |
+| `0x20DA60` | | the story's character selection: text `*0x346348`, symbol entry `0x346184` | yes |
+| `0x2289E8`, `0x228C30` | | memory card messages: lines `*0x34CE38` (Yes, No) and `*0x34CE54` (press START) | forced |
 
 - **Fixed counts:** some screens draw four or two entries whatever the bar has, and the controller page writes into its third. Entries 1 to 3 of ours
   are empty texts at x 1200.
@@ -271,5 +271,12 @@ register: the game's data stays as it is, so there is nothing to put back for a 
   click: its key in play, the left button, confirms there. Esc is not Start on these screens.
 - **Forced** means a copy of the Options state with another task in the slot of the active one (`0x346F30`): `work/re/prompt_find.py force_skills`.
   The table of tasks is at `0x346F20`.
-- **Still symbols:** "Test sensitivity" inside CONTROLLER SETTINGS (`bouncer-hs6.7`) and the picture "Press START button" on the title (`bouncer-hs6.6`).
+  `devtest.py --select` is the real character selection: SKIP the first movie of a new story.
+- **The row "Test sensitivity"** (drawn at `0x269A28`): text entry `0x35859C` with the text `*0x35723C`, symbol entry `0x358434`, gauge at x 432
+  (value `0x346FA0`, filled while Square is held). `write_sensitivity_row` gives the text our line (`0xE0900`) and the symbol no size, at the bar's hook.
+- **The memory card messages** (task `0x228270`): `0x390FB8` = 0 Yes or No, 1 press START, 2 checking. `0x346F8C` = 0 skips the check of the card
+  (`0x23A098`) and only draws, which is how `CARD_CHECK` in `devtest.py` forces them. No route in the game has shown one.
+- **The title is the end of the movie `\MOVIE1\DEMO.DAT`:** "Press START button" is in the pictures of the film, no menu task runs, and the font is not in
+  RAM then. So it cannot name a key; Enter is START there instead (`title_frame`, probe `0x29BF90`, a movie's next picture). The player's data is at
+  `*0x391710`: name at +`0x17E000`, picture number at +`0x17E094`, of +`0x17E0AC`; the picture is 16-bit, in blocks of 16x16, column by column.
 - **Odd and even frames** of these screens are a line apart (interlaced): compare even ones with even ones.

@@ -6,7 +6,8 @@
   python tools/devtest.py shot <name> "<frames>" <frame:button> ...
                                        start in the game's Options screen, press buttons, and put the frames in shots/<name>.png
                                        (frames count from the start of the scene; --boot: from power-on instead; --fight, --movie, --survival,
-                                       --versus: from a scene where start opens the game's Pause menu 1, 2, 3 and 3; --japanese: with Japanese menus,
+                                       --versus: from a scene where start opens the game's Pause menu 1, 2, 3 and 3; --select: the story's
+                                       character selection; --japanese: with Japanese menus,
                                        not with --boot)
   python tools/devtest.py window       a visible window for a person: starts in the Options screen, with its own card and keys.ini,
                                        both kept for the next run
@@ -33,16 +34,22 @@ KIT, WORK = ROOT / "ps2-native-recomp", ROOT / "build/devtest"
 GAME, SHOTS = KIT / "games/bouncer", WORK / "shots"
 EXE = KIT / "build/native-bouncer/ps2run.exe"
 CARD = WORK / "card.ps2"
-# where a run can start: the frame of its save state, and the presses that lead there from power-on
+# where a run can start: the frame of its save state, and the presses that lead there from power-on, or what to write into the RAM of the Options scene
 TITLE = ["3200:start", "3420:start"]
+# the check of the memory card in place of the Options, past its check and showing a message; no presses lead there (docs/OPTIONS_MENU_RE.md section 14)
+CARD_CHECK = {0x346F30: 0x228270, 0x39129C: 0, 0x346F70: 1, 0x346F80: 1, 0x346F8C: 0}
 SCENES = {
     "boot": (0, None),
+    "title": (3150, []),  # "Press START button", the end of the opening movie
     "options": (3950, [*TITLE, "3590:down", "3650:down", "3710:down", "3770:cross"]),  # the Options screen, cursor on CONTROLLER SETTINGS
     "fight": (28600, None),  # work/g1_brawl.state, in the first fight: Pause menu 1
     "movie": (6000, [*TITLE, "3650:cross", "3900:cross"]),  # the first movie of the story: Pause menu 2, with SKIP
+    "select": (6300, [*TITLE, "3650:cross", "3900:cross", "6020:start", "6050:down", "6070:cross"]),  # that movie skipped: the story's character selection
     "survival": (4700, [*TITLE, "3590:down", "3650:down", *(f"{f}:cross" for f in (3760, 3950, 4070, 4190))]),  # Pause menu 3
     "versus": (5700, [*TITLE, "3590:down", *(f"{f}:cross" for f in (3700, 3900, 4020)), *(f"{f}:down" for f in range(4150, 4290, 20)),
                       *(f"{f}:cross" for f in range(4320, 5200, 120))]),  # 3 too
+    "card_full": (3950, {**CARD_CHECK, 0x390FB8: 0}),  # "Do you want to commence the game anyway?"
+    "card_none": (3950, {**CARD_CHECK, 0x390FB8: 1}),  # "To commence the game anyway, press the START button"
 }
 DEFAULTS = {"fullscreen": "off", "window_height": "720", "vsync": "2", "overscan": "0", "scale": "auto", "upscaler": "auto", "look": "sharp_edges", "sharp_2d": "sharp",
             "show_fps": "0", "graphics_api": "0", "volume": "100", "mute_in_background": "0", "rumble": "100", "stick_deadzone": "0",
@@ -126,14 +133,19 @@ def scene_state(scene="options"):
     if scene == "fight":
         return ROOT / "work/g1_brawl.state"
     state, (frame, presses) = WORK / f"{scene}.state", SCENES[scene]
-    if not state.exists() or state.stat().st_mtime < EXE.stat().st_mtime:
+    if isinstance(presses, dict):
+        data = bytearray(scene_state().read_bytes())
+        for address, value in presses.items():
+            data[0x5C4 + address:0x5C8 + address] = value.to_bytes(4, "little")
+        state.write_bytes(data)
+    elif not state.exists() or state.stat().st_mtime < EXE.stat().st_mtime:
         run(scene, frame + 10, presses, "--save-state", f"{frame}:{state}", scene="boot")
     return state
 
 
 class Window:
     """The game in a real window on the hidden desktop, from a scene on, driven with keys. Use with "with"."""
-    KEYS = {"left": 0x25, "up": 0x26, "right": 0x27, "down": 0x28, "enter": 0x0D, "e": 0x45, "k": 0x4B, "esc": 0x1B, "f2": 0x71}
+    KEYS = {"left": 0x25, "up": 0x26, "right": 0x27, "down": 0x28, "enter": 0x0D, "e": 0x45, "k": 0x4B, "esc": 0x1B, "tab": 0x09, "f2": 0x71}
 
     def __init__(self, name, keys, scene="options"):
         hidden_desktop.move_thread_there()
@@ -304,8 +316,12 @@ def check():
     def strip(picture):  # compare even frames with even ones: the odd ones are a line lower
         return picture.crop((0, picture.height * 415 // 448, *picture.size)).tobytes()
 
-    def coloured(picture):  # the symbols are, the words are grey
-        red, green, blue = picture.crop((0, picture.height * 415 // 448, *picture.size)).split()
+    def area(picture, box):  # the box is for a picture of 640x448
+        w, h = picture.size
+        return picture.crop((box[0] * w // 640, box[1] * h // 448, box[2] * w // 640, box[3] * h // 448))
+
+    def coloured(picture, box=(0, 415, 640, 448)):  # the symbols are, the words are grey
+        red, green, blue = area(picture, box).split()
         return max(ImageChops.difference(green, other).getextrema()[1] for other in (red, blue)) > 20
 
     to_load = ["10:right", "40:cross"]
@@ -322,6 +338,22 @@ def check():
     device = pictures("load_devices", (150, 260, 450), [], keys=keys, pad=["10 button 0 dpright 6", "40 button 0 a 6", "200 mouse 300 300", "210 mouse 340 320", "400 button 0 dpleft 6"])
     keys.unlink()
     expect("and the line changes with the device: controller, mouse, controller", [strip(device[0]) != strip(load), strip(device[0]) != strip(device[1]), strip(device[0]) == strip(device[2])], [True] * 3)
+
+    for scene in ("card_full", "card_none"):  # the last line has the names, the message above it is the same for all
+        pad, keyboard = (pictures(scene, (40,), [], scene, keys=keys, **more)[0] for more in ({"pad": ["20 button 0 dpup 4"]}, {}))
+        keys.unlink()
+        expect(f"the memory card message {scene} names the button of the device",
+               [coloured(pad, (40, 80, 600, 270)), *(area(pad, box).tobytes() == area(keyboard, box).tobytes() for box in ((0, 80, 640, 300), (0, 300, 640, 360)))], [True, True, False])
+
+    # "Test sensitivity" in CONTROLLER SETTINGS has a symbol of its own
+    row, gauge = (228, 206, 430, 230), (436, 218, 588, 226)
+    to_row = ["10:cross", "120:cross", "220:down"]
+    symbols = pictures("row_symbols", (270,), to_row)[0]
+    named = pictures("row_devices", (270, 330, 390), to_row, keys=keys, pad=["280 mouse 300 600", "290 mouse 340 620", "340 button 0 dpleft 6"])
+    keys.unlink()
+    words = [area(p, row).tobytes() for p in named]
+    expect("the row Test sensitivity names the button of the device, and has the symbol without one",
+           [coloured(symbols, row), [coloured(p, row) for p in named], words[0] != words[1], words[0] == words[2]], [True, [False] * 3, True, True])
 
     loudness = []  # of the sounds of moving through the menu: the Options screen has no music
     presses, end = timed(TO_MENU + " down" * 12)
@@ -443,6 +475,39 @@ def check():
         back = light(w.picture("resumed_again"))
         print("     brightness " + " ".join(f"{n:.0f}" for n in (playing, paused, still, clicked, again, back)))
         expect("Esc and EXIT pause and resume the fight", [n * 1.5 < playing for n in (paused, still, clicked, again, back)], [True, True, False, True, False])
+
+    # Square in a menu is Tab or the middle mouse button: the gauge of Test sensitivity fills, and the story's character selection shows its EXTRA SKILLS
+    with Window("square_window", keys) as w:
+        w.press("enter", "enter", then=1.5)
+        w.press("down")
+
+        def fills():  # within a few pictures: a click is a press of a tenth of a second
+            return any([coloured(w.picture(f"square_gauge_{i}"), gauge) for i in range(8)])
+
+        idle = fills()
+        w.press("tab", then=0)
+        tab = fills()
+        time.sleep(0.5)
+        between = fills()
+        w.click(button=2, then=0)
+        expect("Tab and the middle mouse button are Square in Test sensitivity", [idle, tab, between, fills()], [False, True, False, True])
+    with Window("title_window", keys, "title") as w:
+        w.press("enter", then=3)
+        # the menu that follows has a blue sky behind its words; the title is black there, and so is a movie that only went on
+        expect("Enter is START on the title", max(ImageStat.Stat(area(w.picture("title_enter"), (400, 200, 620, 320))).mean) > 5, True)
+    with Window("square_select", keys, "select") as w:
+        def skills(name):
+            image = w.picture(name)
+            return image.crop((image.width // 2, 0, image.width, image.height * 9 // 10))
+
+        before = skills("select")
+        w.press("tab", then=1)
+        shown = skills("select_tab")
+        w.press("tab", then=1)
+        hidden = skills("select_tab_again")
+        w.click(button=2, then=1)
+        clicked = skills("select_click")
+        expect("and in the story's character selection", [difference(before, x) > 50 for x in (shown, hidden, clicked)], [True, False, True])
 
     expect("the player's card and keys.ini are untouched", [p.read_bytes() for p in mine] == players, True)
 
