@@ -51,8 +51,8 @@ handoff; keep it under two pages. Open work is in beads (`bd ready`), not here.
 
 | Goal | Status | Next gap |
 |---|---|---|
-| G1 60 fps | Partial: Auto, 1x and 2x hold 60 in all four fights measured, the train roof included (RTX 4070 SUPER, hidden desktop); 3x 42 fps, 4x 19 fps | `bouncer-boq` (owner) |
-| G2 Settings menu | Scripted work done: all 7 pages, rebinding, mouse, device prompts in Options, all Pause menus (English and Japanese) and the game's other menus (English); `devtest.py check` 43/43 at 71db77c on a free card (2026-12-17 10:48); not yet since native 16:9 | a person playing with it (`bouncer-c3t`) |
+| G1 60 fps | Partial: Auto, 1x and 2x hold 60 in all four fights measured, the train roof included, 2x also at 16:9 (RTX 4070 SUPER, hidden desktop); 3x 42 fps, 4x 19 fps | `bouncer-boq` (owner) |
+| G2 Settings menu | Scripted work done: all 7 pages, rebinding, mouse, device prompts in Options, all Pause menus (English and Japanese) and the game's other menus (English); `devtest.py check` 50/50 on a free card (2026-12-17 12:16), native 16:9 included | a person playing with it (`bouncer-c3t`) |
 | G3 Launcher | Partial: `Play.cmd` builds the launcher, which builds the game and shows the progress; run by script from a clean clone (`devtest.py setup`) | a person clicks through it (`bouncer-c3t`) |
 | G4 Playtest-ready | Partial: a clean clone builds with only Git and Python on the PC, in a folder with a space, accent and apostrophe, and runs; save, quit, load and play on works by script; no person has played it | `bouncer-c3t` |
 | G5 GitHub-ready | Partial: GitHub still serves the old commits by id | `bouncer-dd3` (owner) |
@@ -102,6 +102,7 @@ handoff; keep it under two pages. Open work is in beads (`bd ready`), not here.
   `--select` is the story's character selection, `--title` the title. `--fight`, `--movie`, `--survival` and `--versus` start in play, where `start` opens the Pause menu:
   `shot p "100" --fight 20:start 50:down 65:cross`. `--japanese` has the game's menus in Japanese.
 - A story run played on by script, with the picture in its real shape: `work/story.py` and `work/w.py` (see `WIDESCREEN.md`). `work/wide_try.py` runs only the 16:9 checks of `devtest.py` (1 minute).
+- `python tools/devtest.py launcher`: the launcher's Aspect ratio row alone.
 - The fight checks need `work/g1_brawl.state`, which is ignored and only on this computer.
 - `python tools/devtest.py upscalers [part of a name]`: every upscaler on one held picture, 720p to 4K. `setup [disc]`: a first build from a clean clone in the temp folder, through `Play.cmd` and the launcher (3 minutes).
 - `python tools/play_on.py <state> <frame> <to frame>` plays the story on by itself (headless) and leaves pictures and states; that is how to reach later scenes.
@@ -117,6 +118,7 @@ handoff; keep it under two pages. Open work is in beads (`bd ready`), not here.
 
 ## Dead ends
 
+- Comparing speeds on Auto from a save state: it often drops to 1x in the first second after loading, at any shape. Fix the scale (`--scale 2`) and leave the menus after the fight out (`--segments`).
 - Speed measured while something else uses the graphics card: every scene looked up to three times too slow on 2026-12-17. `rtbench.py` warns; repeat a surprising number before acting on it.
 - Unpacking with Git Bash's `tar`: it cannot read a zip, and new Git for Windows has no `unzip`. `build.sh` hands the toolkit Windows' own `tar.exe`.
 - An absolute path with an apostrophe as an argument of `git`, `clang` and other Windows programs in Git Bash: it is not translated. Use relative paths in scripts.
@@ -151,18 +153,11 @@ handoff; keep it under two pages. Open work is in beads (`bd ready`), not here.
 
 ## Next step
 
-**`bouncer-7sw`, native 16:9, is built and committed; what is left is checking it.** Evidence so far: the new 16:9 checks pass on their own (the middle of a fight at 16:9 is the 4:3
-picture, 1.7 of 255 apart; stretched it would be 29.7), unit tests and the launcher's self test pass, pictures of all scenes named in `WIDESCREEN.md` were looked at. Still open:
-1. One full `python tools/devtest.py check` on a free graphics card (expected 50/50: 43 and 7 new ones; also new is a press for the row in `CHANGE_ALL`).
-2. 60 fps at 16:9: `tools/rtbench.py --hidden` in the four fights with `aspect = 1` in the keys file it uses, against 4:3.
-3. The cuts from a movie to a scene and back, picture by picture. The movie comes after Points Exchange and saving of the first fight. Frame numbers differ from run to run with the
-   setting: at 16:9 that fight ended later, Points Exchange began at 21106, and the run up to 23600 had not reached the movie. Go on from `work/wide/mv2_end.state` (23600) with
-   `python work/story.py mv3 1 work/wide/mv2_end.state:23600 4000 100`, find the cuts, then look at each frame around them. Look for a movie shown at 16:9 or a scene at 4:3.
-4. The launcher's "Aspect ratio" row: look at a picture of it, and see that it writes `aspect` in `keys.ini`.
-Then close the bead and ask the owner, with the questions below: should the default be 16:9?
+Native 16:9 (`bouncer-7sw`) is done and closed; evidence with dates in `WIDESCREEN.md`. Nothing is left that a session can do without the owner or a person.
 Public `origin/main` is at 716fab1; what came after is local only. Ask before the next push.
 Waiting for the owner or a person:
 1. `bouncer-c3t`: the playtest (`docs/PLAYTEST.md`), with sound, feel, a real pad, and clicking through `Play.cmd` and the launcher.
 2. `bouncer-boq`: may 3x and 4x stay offered below 60 fps?
 3. `bouncer-dd3`: GitHub still serves the old commits by id: the owner asks GitHub Support, or creates the repository again.
 4. `bouncer-oyc`: needs a PS2 or PCSX2 to compare with.
+5. Should 16:9 be the default? It is 4:3 until the owner says so.

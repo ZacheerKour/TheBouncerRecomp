@@ -27,9 +27,43 @@ The code is `src/pcsettings/wide.cpp`, its hooks are at the end of `probes.txt`.
 
 Pictures from scripted runs, of the shape the window gives them: the four fights, Survival, Versus from its menus on, a story scene with a
 subtitle, "RECEIVED n BP!", "ROUND 1", "FIGHT!", Pause with STATUS, EXTRA SKILLS and PC SETTINGS, Points Exchange, saving, character selection, title,
-main menu, a movie with its Pause menu, loading. The shape changes while the screen is black. Nobody has played with it.
+main menu, a movie with its Pause menu, loading. Nobody has played with it.
+
+## 2026-12-17 Where the shape changes, picture by picture
+
+Story after the first fight at 16:9, every frame around each change (brightness of the whole picture, highest value of 255):
+
+| Change | Frame | What is on the screen |
+|---|---|---|
+| saving -> scene | 24092 | fade: at most 15 from four frames before to two after |
+| scene -> first movie | 24345 | black from 24331 to 24353; the movie's first picture, 24354, is 4:3 |
+| movie -> scene | 26881 | black from 26874 to 26884; the scene fades in at 16:9 |
+
+No movie at 16:9, no scene at 4:3 and no stretched picture there. From a fight to Points Exchange the shape goes to 4:3, after three frames back to 16:9 for one frame, then 4:3
+again (station and train roof): black too, then one 4:3 frame with a ghost of the station fight, at most 15 of 255. Only this first movie was looked at, in pictures the runner writes with the shape
+from its log, not in a real window.
+
+## 2026-12-17 Speed
+
+`rtbench.py --hidden`, window 1920x1080, RTX 4070 SUPER, nothing else on the card, only the frames of the fight, fixed 2x:
+
+| Fight | 4:3 fps | 16:9 fps | 16:9 p99 ms | 16:9 worst ms |
+|---|---|---|---|---|
+| First brawl | 60.20 | 59.89 | 17.67 | 19.35 |
+| Versus, four fighters | 60.23 | 59.88 | 18.06 | 23.79 |
+| Station | 59.97 | 60.08 | 16.69 | 17.12 |
+| Train roof | 59.95 | 60.02 | 16.74 | 16.77 |
+
+No frame over 25 ms, a new picture of the game in every frame. With Auto also 59.6 to 60.2 at both shapes, but there some runs (4:3 and 16:9 alike) fell to 1x just after the
+state was loaded, so only the fixed 2x compares the shapes.
+
+## 2026-12-17 Checks
+
+`devtest.py check` 50/50 on a free card (2026-12-17 12:16), seven of them new with 16:9. The launcher's "Aspect ratio" row (`devtest.py launcher`, now part of `check`): right arrow and
+click write `aspect` 1 and 0 to a copy's `keys.ini` and leave the other lines; pictures `build/devtest/shots/launcher_*.png`.
 
 ## Tools
 
 `work/w.py <name> <aspect> <scene or state:frame> "<offsets>" [offset:button ...]` makes a sheet with each picture in its shape; `work/story.py` plays on and makes
-sheets; `work/wide/wide_debug.cpp` is `wide.cpp` with logs of places, callers and tasks (`PCS_WIDE_LOG`, `PCS_WIDE_STACK`, `PCS_TASKS`; needs the probe `10d8b4`).
+sheets; `work/wide/wide_debug.cpp` is `wide.cpp` with logs of places, callers and tasks (`PCS_WIDE_LOG`, `PCS_WIDE_STACK`, `PCS_TASKS`; needs the probe `10d8b4`). `work/cuts.sh`
+makes the pictures around the movie, `work/bench169_2x.sh` the speed table.

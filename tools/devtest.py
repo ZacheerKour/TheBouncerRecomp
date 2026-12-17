@@ -13,6 +13,7 @@
                                        pictures of every output upscaler at 720p to 4K, 3440x1440 and 16:9, in the title, a menu and a fight
   python tools/devtest.py setup [<disc>]
                                        a first build from a clean clone in the temp folder, through Play.cmd and the launcher (minutes; downloads)
+  python tools/devtest.py launcher     the launcher's Aspect ratio row alone (part of check); pictures in shots/launcher_*.png
   python tools/devtest.py window       a visible window for a person: starts in the Options screen, with its own card and keys.ini,
                                        both kept for the next run
 
@@ -559,6 +560,7 @@ def check():
         clicked = skills("select_click")
         expect("and in the story's character selection", [difference(before, x) > 50 for x in (shown, hidden, clicked)], [True, False, True])
 
+    expect("the launcher's Aspect ratio row writes keys.ini, with a key and with the mouse", launcher(), True)
     expect("the player's card and keys.ini are untouched", [p.read_bytes() for p in mine] == players, True)
 
     line = f"{time.strftime('%Y-%m-%d %H:%M')} check {sum(results)}/{len(results)}"
@@ -666,6 +668,45 @@ def setup(disc=str(GAME / "disc.iso")):
     return 0 if built else 1
 
 
+def launcher():
+    """The launcher's "Aspect ratio" row, on the hidden desktop. A copy in a folder of its own: it reads and writes the keys.ini beside itself."""
+    folder = WORK / "launcher"
+    shutil.rmtree(folder, ignore_errors=True)
+    keys = folder / "ps2-native-recomp/games/bouncer/keys.ini"
+    keys.parent.mkdir(parents=True)
+    shutil.copy(ROOT / "TheBouncerRecomp.exe", folder)
+    keys.write_text("volume = 70\naspect = 0\n", encoding="utf-8")
+    hidden_desktop.move_thread_there()
+    with open(WORK / "launcher.log", "wb") as out:
+        process = hidden_desktop.Process([folder / "TheBouncerRecomp.exe"], folder, dict(os.environ), out)
+    time.sleep(2)
+    hwnd, seen = hidden_desktop.find_window(process.pid), []
+
+    def press(*names):
+        for name in names:
+            for down in (True, False):
+                hidden_desktop.key(hwnd, Window.KEYS[name], down)
+            time.sleep(0.2)
+
+    def look(name):
+        w, h, data = hidden_desktop.picture(hwnd)
+        Image.frombuffer("RGB", (w, h), data, "raw", "BGRX", 0, 1).save(SHOTS / f"launcher_{name}.png")
+        seen.append(saved(keys, ["aspect", "volume"]))
+
+    SHOTS.mkdir(parents=True, exist_ok=True)
+    press("down", "enter", "down")  # Settings, then the second row
+    look("4_3")
+    press("right")
+    look("16_9")
+    hidden_desktop.mouse(hwnd, 0, True, 780, 265)
+    hidden_desktop.mouse(hwnd, 0, False, 780, 265)
+    time.sleep(0.2)
+    look("clicked")
+    hidden_desktop.u32.PostMessageW(hwnd, 0x10, 0, 0)
+    process.wait(10)
+    return [line["aspect"] for line in seen] == ["0", "1", "0"] and all(line["volume"] == "70" for line in seen)
+
+
 def build():
     portable = KIT / "tools/portable"
     path = os.pathsep.join([os.environ["PATH"], *(str(portable / p) for p in ("llvm-mingw/bin", "cmake/bin", "ninja", "python"))])
@@ -693,7 +734,7 @@ def window():
 
 
 if __name__ == "__main__":
-    commands = {"build": build, "check": check, "shot": shot, "upscalers": upscalers, "setup": setup, "window": window}
+    commands = {"build": build, "check": check, "shot": shot, "upscalers": upscalers, "setup": setup, "launcher": lambda: 0 if launcher() else "devtest: the Aspect ratio row does not write keys.ini", "window": window}
     if len(sys.argv) < 2 or sys.argv[1] not in commands or (sys.argv[1] == "shot" and len(sys.argv) < 4):
         sys.exit(__doc__)
     WORK.mkdir(parents=True, exist_ok=True)
