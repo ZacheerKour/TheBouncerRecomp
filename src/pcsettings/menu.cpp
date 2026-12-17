@@ -100,7 +100,7 @@ constexpr PageInfo kPages[] = {{"PC SETTINGS", kRoot}, {"DISPLAY", kDisplay}, {"
 static_assert(std::size(kPages) == static_cast<std::size_t>(Page::count));
 
 constexpr const char *kOnOff[] = {"Off", "On"};
-constexpr const char *kScales[] = {"Auto", "1x", "2x", "3x", "4x"};
+constexpr const char *kScales[] = {"Auto", "1x", "2x"};
 constexpr const char *kUpscalers[] = {"Off", "Auto", "Spatial (FSR-style)", "Sharp (cubic)"};
 constexpr const char *kLooks[] = {"Crisp", "Crisp + smooth edges", "Soft", "Soft + smooth edges", "Sharp", "Sharp + smooth edges"};
 constexpr const char *kCrops[] = {"Off", "3%", "5%", "7%", "10%"};
@@ -154,7 +154,6 @@ std::string Menu::line() const {
     if (binding) return "Press the new key or button. Esc or wait: no change";
     if (row().kind != Kind::value) return "";
     if (const char *why = unavailable(row().setting)) return why;
-    if (row().setting == kResolution && get(kResolution) > 2) return "Can run below 60 frames a second";
     return restart_pending(row().setting) ? "Used when the game starts the next time" : "";
 }
 

@@ -49,7 +49,7 @@ index 0000000..a4056a7
 +    }
 +};
 diff --git a/host/keymap.cpp b/host/keymap.cpp
-index 18dc6eb..698f5df 100644
+index 18dc6eb..f0d2bc8 100644
 --- a/host/keymap.cpp
 +++ b/host/keymap.cpp
 @@ -194,12 +194,62 @@ const char *sharp_2d_word(int sharp) {
@@ -115,10 +115,17 @@ index 18dc6eb..698f5df 100644
      const auto set = [&](Action a, std::vector<int> inputs) { c.inputs[a] = std::move(inputs); };
      set(DpadUp, {SDL_SCANCODE_UP}), set(DpadDown, {SDL_SCANCODE_DOWN}), set(DpadLeft, {SDL_SCANCODE_LEFT}), set(DpadRight, {SDL_SCANCODE_RIGHT});
      set(LeftUp, {SDL_SCANCODE_W}), set(LeftDown, {SDL_SCANCODE_S}), set(LeftLeft, {SDL_SCANCODE_A}), set(LeftRight, {SDL_SCANCODE_D});
-@@ -316,6 +366,31 @@ void parse(const std::string &text, Config &config, std::vector<std::string> &pr
-             else bad("scale is auto, 1, 2, 3 or 4, ignored");
-             continue;
-         }
+@@ -312,8 +362,34 @@ void parse(const std::string &text, Config &config, std::vector<std::string> &pr
+         if (name == "scale") {
+             const std::string v = squash(value);
+             if (v == "auto" || v == "0") config.scale = 0;
+-            else if (v == "1" || v == "2" || v == "3" || v == "4") config.scale = v[0] - '0';
+-            else bad("scale is auto, 1, 2, 3 or 4, ignored");
++            else if (v == "1" || v == "2") config.scale = v[0] - '0';
++            else if (v == "3" || v == "4") config.scale = 2;  // written by an older version: both were too slow to play
++            else bad("scale is auto, 1 or 2, ignored");
++            continue;
++        }
 +        if (name == "overscan") {
 +            const std::string v = squash(value);
 +            int found = -1;
@@ -142,12 +149,10 @@ index 18dc6eb..698f5df 100644
 +            if (value.empty() || *tail || v < option->low || v > option->high)
 +                bad(std::string(option->name) + " is a whole number from " + std::to_string(option->low) + " to " + std::to_string(option->high) + ", ignored");
 +            else config.options[option - kOptions] = static_cast<int>(v);
-+            continue;
-+        }
+             continue;
+         }
          if (name == "sharp2d") {
-             const std::string v = squash(value);
-             int found = -1;
-@@ -337,6 +412,15 @@ void parse(const std::string &text, Config &config, std::vector<std::string> &pr
+@@ -337,6 +413,15 @@ void parse(const std::string &text, Config &config, std::vector<std::string> &pr
              else config.mouse_speed = v;
              continue;
          }
@@ -163,7 +168,7 @@ index 18dc6eb..698f5df 100644
          auto it = actions.find(name_with_underscore);
          if (it == actions.end()) it = actions.find(name);
          if (it == actions.end()) {
-@@ -403,6 +487,10 @@ std::string default_file_text() {
+@@ -403,6 +488,10 @@ std::string default_file_text() {
          if (kInfo[a].comment[0]) t += std::string(a ? "\n" : "") + "# " + kInfo[a].comment + "\n";
          t += std::string(kInfo[a].name) + std::string(12 - std::min<std::size_t>(11, std::strlen(kInfo[a].name)), ' ') + "= " + list(c, a) + "\n";
      }
@@ -174,7 +179,7 @@ index 18dc6eb..698f5df 100644
      t +=
          "\n# The mouse can also push a stick (off, left or right). Off: the mouse only clicks. On: the pointer is locked in the window\n"
          "# and moving the mouse pushes that stick; mouse_speed is how far (1 is a good start). mouse_invert turns a direction\n"
-@@ -421,12 +509,17 @@ std::string default_file_text() {
+@@ -421,13 +510,17 @@ std::string default_file_text() {
          "#   soft_edges    soft, and the jagged stairs along edges are smoothed\n"
          "look = " + std::string(look_word(kDefaultLook)) + "\n"
          "\n# Output upscaling (separate from the inner resolution and from look): how the finished picture is enlarged to the window or\n"
@@ -183,17 +188,19 @@ index 18dc6eb..698f5df 100644
          "# style pass (also accepted as fsr1); sharp is the cubic Catmull-Rom + adaptive sharpening pass. PS2_UPSCALER wins over this\n"
          "# line for a run.\n"
          "upscaler = " + std::string(upscaler_word(kDefaultUpscaler)) + "\n"
+-        "\n# The inner resolution: auto, or 1, 2, 3 or 4 times the console's (sharper, and more work for the graphics chip). Auto starts\n"
+-        "# at 2x and steps down to 1x only when 20 of the last 30 frames miss 60 frames a second (fixed 3x/4x stay explicit). Used\n"
+-        "# when the game starts; the quick menu (F1) writes it here. PS2_SCALE, when it is set, wins over this line (integer, or auto).\n"
 +        "\n# Start in full screen: on or off (F11 and the game's PC SETTINGS write it here).\n"
 +        "fullscreen = off\n"
 +        "\n# Percent of the picture cut off at each border, as an old TV did: 0, 3, 5, 7 or 10.\n"
 +        "overscan = 0\n"
-         "\n# The inner resolution: auto, or 1, 2, 3 or 4 times the console's (sharper, and more work for the graphics chip). Auto starts\n"
--        "# at 2x and steps down to 1x only when 20 of the last 30 frames miss 60 frames a second (fixed 3x/4x stay explicit). Used\n"
++        "\n# The inner resolution: auto, or 1 or 2 times the console's (sharper, and more work for the graphics chip). Auto starts\n"
 +        "# at 2x and steps down to 1x only when 20 of the last 30 frames miss 60 frames a second, and tries 2x again after\n"
-+        "# 30 seconds on time (fixed 3x/4x stay explicit). Used\n"
-         "# when the game starts; the quick menu (F1) writes it here. PS2_SCALE, when it is set, wins over this line (integer, or auto).\n"
++        "# 30 seconds on time. Used when the game starts; the quick menu (F1) writes it here. PS2_SCALE, when it is set, wins over this line (integer, or auto).\n"
          "# scale = auto\n"
          "\n# Text, icons and menus drawn at the console's own size, when the inner resolution is above 1: soft (plain bilinear, as\n"
+         "# before), sharp (the default: each texel keeps its colour, its edges stay smooth) or sharpest. Used when the game starts;\n"
 @@ -438,6 +531,7 @@ std::string default_file_text() {
          "# itself. Used when the game starts. PS2_PACE, when it is set, wins over this line. When the log's last [pace] line says the game\n"
          "# copies its pictures into one buffer, write 'copy' after the number (pace = 30 copy).\n"
@@ -232,7 +239,7 @@ index 18dc6eb..698f5df 100644
      }
  }
 diff --git a/host/keymap.hpp b/host/keymap.hpp
-index 68531d6..3652aaa 100644
+index 68531d6..35cd930 100644
 --- a/host/keymap.hpp
 +++ b/host/keymap.hpp
 @@ -27,16 +27,34 @@ enum Action {
@@ -262,8 +269,9 @@ index 68531d6..3652aaa 100644
      double mouse_deadzone = 0; // 0 to 0.9: how far the stick jumps out as soon as the mouse moves
      int look = -1;             // the picture look (F2) written in keys.ini, -1 when the file has no 'look' line
 -    int upscaler = 1;          // output upscaling pass: 0 off (use look), 1 auto, 2 spatial (Lanczos + RCAS), 3 sharp (cubic); default auto
+-    int scale = 0;             // the inner resolution used at the next start: 0 auto (step down to hold 60 fps), 1 to 4 fixed; default auto
 +    int upscaler = 1;          // output upscaling pass: 0 off (use look), 1 auto, 2 spatial (edge-directed, as in FSR 1), 3 sharp (cubic); default auto
-     int scale = 0;             // the inner resolution used at the next start: 0 auto (step down to hold 60 fps), 1 to 4 fixed; default auto
++    int scale = 0;             // the inner resolution used at the next start: 0 auto (step down to hold 60 fps), 1 or 2 fixed; default auto
      int sharp_2d = -1;         // how upscaled 2D art is filtered (0 soft, 1 sharp, 2 sharpest) at the next start, -1 when the file has no line
 +    int overscan = 0;          // how much of the picture's border is cut off: 0 none, 1 to 4 = 3, 5, 7, 10 percent
 +    bool fullscreen = false;   // start in full screen (also without --fullscreen)
@@ -305,7 +313,7 @@ index 68531d6..3652aaa 100644
  Config defaults();
 diff --git a/host/port_settings.hpp b/host/port_settings.hpp
 new file mode 100644
-index 0000000..b4ffe7c
+index 0000000..cc3f100
 --- /dev/null
 +++ b/host/port_settings.hpp
 @@ -0,0 +1,71 @@
@@ -319,7 +327,7 @@ index 0000000..b4ffe7c
 +
 +enum Setting {
 +    kFullscreen,        // 0 off, 1 on
-+    kResolution,        // 0 auto, 1 to 4 times the console's
++    kResolution,        // 0 auto, 1 or 2 times the console's
 +    kUpscaler,          // keymap::upscaler_name
 +    kLook,              // keymap::look_name
 +    kOverscan,          // keymap::kOverscanPercent
@@ -380,6 +388,19 @@ index 0000000..b4ffe7c
 +void quit();                           // writes the memory card and ends the game
 +
 +}  // namespace port_settings
+diff --git a/host/quickmenu.cpp b/host/quickmenu.cpp
+index fa725f7..be3a6e7 100644
+--- a/host/quickmenu.cpp
++++ b/host/quickmenu.cpp
+@@ -149,7 +149,7 @@ std::string entry_text(int i, const Values &v, bool quit_armed) {
+     case Command::upscaler: return "Display  / Output upscaler:  < " + v.upscaler + " >";
+     case Command::scale: {
+         if (v.scale_next <= 0) return std::string("Display  / Resolution:  < Auto (now ") + std::to_string(v.scale_now) + "x) >";
+-        const char *label = v.scale_next == 1 ? "1x (480p)" : v.scale_next == 2 ? "2x (720p)" : v.scale_next == 3 ? "3x (1080p)" : "4x (4K)";
++        const char *label = v.scale_next == 1 ? "1x (480p)" : "2x (720p)";
+         return std::string("Display  / Resolution:  < ") + label + " >";
+     }
+     case Command::sharp_2d: {
 diff --git a/host/stick_map.hpp b/host/stick_map.hpp
 index 050d756..eda46e1 100644
 --- a/host/stick_map.hpp
@@ -399,7 +420,7 @@ index 050d756..eda46e1 100644
          const long s = std::clamp(std::lround(v * scale), -32768L, 32767L);
          return static_cast<std::uint8_t>((s + 32768) >> 8);
 diff --git a/host/window.cpp b/host/window.cpp
-index 93c4204..e6a54a6 100644
+index 93c4204..e9d60f2 100644
 --- a/host/window.cpp
 +++ b/host/window.cpp
 @@ -46,7 +46,9 @@
@@ -463,7 +484,7 @@ index 93c4204..e6a54a6 100644
  int g_stick_step[4] = {};  // the left stick moving the highlight: -1 up, 1 down, 0 near the middle
  // The inner resolution (PS2_SCALE): the one of this run, and the one keys.ini holds for the next start (the menu changes that one).
 -// g_scale_auto: auto resolution (scale = auto): start at 2x and step down 2x -> 1x if frames stay below 60 fps. Fixed 3x/4x stay explicit.
-+// g_scale_auto: auto resolution (scale = auto): start at 2x, 1x while frames stay below 60 fps. Fixed 3x/4x stay explicit.
++// g_scale_auto: auto resolution (scale = auto): start at 2x, 1x while frames stay below 60 fps. 3x and 4x are gone: too slow to play.
  int g_scale_now = 1, g_scale_next = 1;
  bool g_scale_locked = false;  // PS2_SCALE was set before the start: keys.ini does not count
  bool g_scale_auto = false;
@@ -809,9 +830,19 @@ index 93c4204..e6a54a6 100644
  // the key card's and the menu's idea of a mouse button
  int mouse_input(Uint8 button) {
      switch (button) {
-@@ -1128,6 +1272,7 @@ void menu_command(quickmenu::Command c, int step) {
-         const int next = (index + step + 5) % 5;
-         const int choice = next == 4 ? 0 : next + 1;  // 0 means auto
+@@ -1122,12 +1266,13 @@ void menu_command(quickmenu::Command c, int step) {
+         break;
+     }
+     case Command::scale: {
+-        // choices in order: 1x, 2x, 3x, 4x, auto (0)
++        // choices in order: 1x, 2x, auto (0)
+         const int current = static_cast<int>(ps2::video_scale());
+-        const int index = g_scale_auto ? 4 : std::clamp(current, 1, 4) - 1;
+-        const int next = (index + step + 5) % 5;
+-        const int choice = next == 4 ? 0 : next + 1;  // 0 means auto
++        const int index = g_scale_auto ? 2 : std::clamp(current, 1, 2) - 1;
++        const int next = (index + step + 3) % 3;
++        const int choice = next == 2 ? 0 : next + 1;  // 0 means auto
          g_scale_auto = choice == 0;
 +        g_auto = {};
          g_scale_next = choice;
@@ -863,7 +894,7 @@ index 93c4204..e6a54a6 100644
 +    if (const int option = port_option(setting); option >= 0) return g_keys.options[option];
 +    switch (setting) {
 +    case port_settings::kFullscreen: return SDL_GetWindowFlags(g_window) & SDL_WINDOW_FULLSCREEN ? 1 : 0;
-+    case port_settings::kResolution: return g_scale_auto ? 0 : std::clamp(static_cast<int>(ps2::video_scale()), 1, 4);
++    case port_settings::kResolution: return g_scale_auto ? 0 : std::clamp(static_cast<int>(ps2::video_scale()), 1, 2);
 +    case port_settings::kUpscaler: return g_upscaler;
 +    case port_settings::kLook: return g_look;
 +    case port_settings::kOverscan: return g_overscan;
@@ -1284,7 +1315,7 @@ index 93c4204..e6a54a6 100644
  // Between open_window and run_window the runner loads what earlier runs compiled (the live vector programs and translated code windows,
  // main.cpp). That can take long: on one player's PC a single library of the cache took 11 s to load (a virus scanner most likely) and the
  // window took no message for about a minute. Windows marks such a window "not responding" after 5 s and ends the program when it is clicked
-@@ -1975,6 +2407,7 @@ bool open_window(bool fullscreen) {
+@@ -1975,11 +2407,12 @@ bool open_window(bool fullscreen) {
          if (found >= 0) g_upscaler = found, g_upscaler_forced = true;
          else std::fprintf(stderr, "[video] PS2_UPSCALER=%s is not off, auto, spatial (fsr1) or sharp, ignored\n", word.c_str());
      }
@@ -1292,7 +1323,27 @@ index 93c4204..e6a54a6 100644
      load_keys();
      std::fprintf(stderr, "[video] output upscaler: %s (%d)%s\n", keymap::upscaler_word(g_upscaler), g_upscaler,
                   g_upscaler_forced ? " from PS2_UPSCALER" : " from keys.ini/default");
-@@ -2010,6 +2443,8 @@ bool open_window(bool fullscreen) {
+     // The inner resolution: PS2_SCALE when it is set, else the 'scale' line of keys.ini (the quick menu writes it), else auto. Auto
+-    // starts at 4x and steps down to hold 60 fps (auto_scale_frame). It is read when the graphics start (run_window, after this),
++    // starts at 2x and steps down to hold 60 fps (auto_scale_frame). It is read when the graphics start (run_window, after this),
+     // so setting it here is in time.
+     const std::string env_scale = ps2::os::env("PS2_SCALE");
+     g_scale_locked = !env_scale.empty();
+@@ -1990,7 +2423,7 @@ bool open_window(bool fullscreen) {
+         if (v == "auto" || v == "0") auto_scale = true;
+     } else if (g_keys.scale == 0) {
+         auto_scale = true;
+-    } else if (g_keys.scale >= 1 && g_keys.scale <= 4) {
++    } else if (g_keys.scale >= 1 && g_keys.scale <= 2) {
+         ps2::os::set_env("PS2_SCALE", std::to_string(g_keys.scale));
+         std::fprintf(stderr, "[video] resolution %dx from %s (scale = %d)\n", g_keys.scale, g_keys_path.c_str(), g_keys.scale);
+     } else {
+@@ -2006,10 +2439,12 @@ bool open_window(bool fullscreen) {
+         std::fprintf(stderr, "[auto] resolution auto: starting at 2x, stepping down to 1x to hold 60 fps%s\n",
+                      g_scale_locked ? " (PS2_SCALE sets it)" : "");
+     } else {
+-        g_scale_now = std::clamp(std::atoi(ps2::os::env("PS2_SCALE").c_str()), 1, 4);
++        g_scale_now = std::clamp(std::atoi(ps2::os::env("PS2_SCALE").c_str()), 1, 2);
          g_scale_next = g_scale_now;
          ps2::set_video_scale(static_cast<std::uint32_t>(g_scale_now));
      }

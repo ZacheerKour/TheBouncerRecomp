@@ -379,6 +379,8 @@ def check():
     expect("the menu's sounds are heard, at Volume 50 half as loud", loudness[0] > 50 and 0.45 < loudness[1] / loudness[0] < 0.55, True)
     print(f"     loudness {loudness[0]:.0f} and {loudness[1]:.0f}")
 
+    keys.write_text("scale = 4\n", encoding="utf-8")
+    expect("a 4x from an older version starts at 2x", "resolution 2x from" in run("old_scale", 3, [], keys=keys), True)
     keys.unlink()
     with Window("window", keys) as w:
         w.press("down", "down")

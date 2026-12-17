@@ -58,7 +58,7 @@ it.
 ## What to look at
 
 - **Picture:** text readable and on screen long enough; no missing textures,
-  black movies, misplaced HUD, wrong fade, lines/seams at 1x and 2x/4x.
+  black movies, misplaced HUD, wrong fade, lines/seams at 1x and 2x.
 - **Speed/stutter:** does the title, menu, opening and first brawl look evenly
   paced? Does the in-game play time advance at wall-clock speed? Report any
   1–2 second stall or audio dropout.
@@ -82,8 +82,8 @@ it.
   drawn by the game. The pause menu entry is not made yet.
 - `Play.cmd` gets the tools and builds the launcher; the launcher then builds the
   game and shows the progress. Run by a script on a clean clone, not by a person.
-- Real-time 60 fps pacing: Auto/1x/2x hold 60 on the reference GPU, but fixed
-  4x still fails; heavier scenes are still being measured.
+- Real-time 60 fps pacing: Auto/1x/2x hold 60 on the reference GPU
+  in the four fights measured. 3x and 4x were too slow to play and are gone.
 - Scripted save-resume now passes with a story save (`Bar - "Fate"`), but
   audio output, a clean-clone build and a human play-through have not been
   verified.

@@ -93,15 +93,6 @@ int main() {
     }
     CHECK(focus().kind == Kind::back);
 
-    // 3x and 4x say that they can be slow
-    m.open();
-    m.act(Action::down), m.act(Action::confirm);
-    for (int v = 0; v < 5; ++v) {
-        g_value[kResolution] = v;
-        CHECK(focus().setting == kResolution && m.line().empty() == (v < 3));
-    }
-    drawable(m.line().c_str());
-
     // DEFAULT sets the rows of its page, and sits beside BACK
     for (int &v : g_value) v = 1;
     m.open();

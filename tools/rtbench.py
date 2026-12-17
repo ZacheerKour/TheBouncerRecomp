@@ -71,7 +71,7 @@ def run_hidden(args, env, log_path, label, a):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--scale", default="1", choices=["1", "2", "3", "4", "auto"], help="fixed scale 1..4 or auto")
+    ap.add_argument("--scale", default="1", choices=["1", "2", "auto"], help="fixed scale 1 or 2, or auto")
     ap.add_argument("--frames", type=int, default=34500, help="absolute guest frame limit")
     ap.add_argument("--label", default="")
     ap.add_argument("--segments", default=None)

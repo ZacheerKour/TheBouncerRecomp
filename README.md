@@ -103,20 +103,19 @@ has not been exercised with a physical pad yet.
   (Off / Auto / Spatial FSR-style / Sharp cubic), and internal render scale
   **Auto** (default: starts at 2x, precompiles 2x/1x, steps down to 1x only
   if sustained frames miss 60, i.e. 20 of the last 30, and tries 2x again
-  after 30 seconds) or fixed 1x–4x. These
+  after 30 seconds) or fixed 1x or 2x. These
   are saved in `launcher.ini`; the
   resolution and upscaler choices are also written to
   `games/bouncer/keys.ini` (`scale`, `upscaler`), which the runtime uses as
   the source of truth. `PS2_UPSCALER` and `PS2_WINDOW_SIZE=WxH` are developer
-  overrides for tests. Fixed 4x is available but still below 60 fps on the
-  reference RTX 4070 SUPER.
+  overrides for tests. 3x and 4x were taken out: too slow to play (42 and 19
+  fps on the reference RTX 4070 SUPER).
 - F1 overlay: interim **PC SETTINGS** grouping for System, Display and Controls
   rows (resolution, picture look, 2D text sharpness, overscan, fullscreen,
   keys, quick save/load, quit). It is host-drawn over the paused game, **not**
   drawn by the game's own menu engine.
 - 60 fps: not yet passed as a gate. Auto/1x/2x hold 60 fps on the reference
-  RTX 4070 SUPER in the measured first brawl, but a later fight (train roof) runs
-  at about 50 fps; fixed 4x is still below 60. No
+  RTX 4070 SUPER in the four fights measured, at 4:3 and at 16:9. No
   60 fps patch or interpolation is enabled. Measurements are in
   [docs/PERF_BASELINE.md](docs/PERF_BASELINE.md) and
   [docs/PORT_GOALS.md](docs/PORT_GOALS.md).
@@ -160,8 +159,7 @@ and [docs/FINDINGS.md](docs/FINDINGS.md). The main ones are:
 - `Play.cmd` and the launcher have been run from a clean clone in a path with a
   space, an accent and an apostrophe by a script, not by a person yet. The
   download of the build tools shows its progress only in the console.
-- Fixed 4x remains below 60 fps (Auto/1x/2x hold 60 on the reference GPU);
-  audio output, a clean-clone build and a long human play session are still
+- Audio output, a clean-clone build and a long human play session are still
   unverified. Scripted story save-resume passes, but no person has played yet.
 - Native output upscaling (separate output resolution/upscaler, spatial
   FSR1/NIS-style pass, 720p-4K/ultrawide matrix) is planned but not yet

@@ -51,7 +51,7 @@ handoff; keep it under two pages. Open work is in beads (`bd ready`), not here.
 
 | Goal | Status | Next gap |
 |---|---|---|
-| G1 60 fps | Partial: Auto, 1x and 2x hold 60 in all four fights measured, the train roof included, 2x also at 16:9 (RTX 4070 SUPER, hidden desktop); 3x 42 fps, 4x 19 fps, which the owner accepts (both menus say it) | a person playing (`bouncer-c3t`) |
+| G1 60 fps | Partial: Auto, 1x and 2x hold 60 in all four fights measured, the train roof included, 2x also at 16:9 (RTX 4070 SUPER, hidden desktop); 3x and 4x removed, too slow | a person playing (`bouncer-c3t`) |
 | G2 Settings menu | Scripted work done: all 7 pages, rebinding, mouse, device prompts in Options, all Pause menus (English and Japanese) and the game's other menus (English); `devtest.py check` 50/50 on a free card (2026-12-17 13:21), native 16:9 included | a person playing with it (`bouncer-c3t`) |
 | G3 Launcher | Partial: `Play.cmd` builds the launcher, which builds the game and shows the progress; run by script from a clean clone (`devtest.py setup`) | a person clicks through it (`bouncer-c3t`) |
 | G4 Playtest-ready | Partial: a clean clone builds with only Git and Python on the PC, in a folder with a space, accent and apostrophe, and runs; save, quit, load and play on works by script; no person has played it | `bouncer-c3t` |
@@ -79,7 +79,8 @@ handoff; keep it under two pages. Open work is in beads (`bd ready`), not here.
 - Push as it is, known bugs included (2026-12-16), and take the private path out of the public history: rewritten and force-pushed the same day, so
   every commit id changed. Old ids in beads: `work/history/commit-map.txt`. Never push an old commit again. GitHub still serves the old commits by
   their id (`bouncer-dd3`). That approval was for these pushes; ask before another.
-- 2026-12-17: 3x and 4x stay, with a note in the menu that they can run below 60. No request to GitHub Support about the old commits. The default
+- 2026-12-17: 3x and 4x are gone: the owner played them and they were unplayable, whatever the frame counter said (it is an average over a second). An old `scale = 3`
+  or `4` counts as 2. Sharper textures instead ("natively upscale the textures"): see Next step. No request to GitHub Support about the old commits. The default
   stays 4:3, 16:9 is a choice; the owner plays 16:9 later (4:3 works for them already). Brightness stays: nobody knows of a PS2 or PCSX2 to compare with.
 
 ## Testing
@@ -157,6 +158,9 @@ handoff; keep it under two pages. Open work is in beads (`bd ready`), not here.
 
 Native 16:9 (`bouncer-7sw`) is done and closed; evidence with dates in `WIDESCREEN.md`. Nothing is left that a session can do without the owner or a person.
 What is not pushed yet: `git log origin/main..HEAD`. Ask before the next push.
+Sharper textures (tried 2026-12-17, `work/tex_try.py`, pictures `work/tex/ab.png`): the toolkit can write the textures out (`PS2_TEX_DUMP`) and load 2x, 4x or 8x PNGs in their place
+(`PS2_TEX_OVERRIDES`, its README). First brawl, 76 textures at 4x (Lanczos and sharpening): visibly sharper at a resolution of 2x and 60.34 fps against 60.33 without; one pause of
+0.5 s when all 76 load at once. The limit is 28M texels at a time. Open: how players get them (proposal: the game sharpens each texture itself when it is loaded, no files).
 Waiting for the owner or a person:
 1. `bouncer-c3t`: the playtest (`docs/PLAYTEST.md`), by the owner, with 16:9 and switching the aspect ratio, sound, feel, a real pad, and clicking through `Play.cmd` and the launcher.
 2. `bouncer-oyc` (deferred): needs a PS2 or PCSX2 to compare with.
