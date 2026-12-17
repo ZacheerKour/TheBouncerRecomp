@@ -156,7 +156,7 @@ handoff; keep it under two pages. Open work is in beads (`bd ready`), not here.
 ## Next step
 
 Native 16:9 (`bouncer-7sw`) is done and closed; evidence with dates in `WIDESCREEN.md`. Nothing is left that a session can do without the owner or a person.
-Public `origin/main` was pushed up to 34b8395 on 2026-12-17, with the owner's approval. Ask before the next push.
+What is not pushed yet: `git log origin/main..HEAD`. Ask before the next push.
 Waiting for the owner or a person:
 1. `bouncer-c3t`: the playtest (`docs/PLAYTEST.md`), by the owner, with 16:9 and switching the aspect ratio, sound, feel, a real pad, and clicking through `Play.cmd` and the launcher.
 2. `bouncer-oyc` (deferred): needs a PS2 or PCSX2 to compare with.
