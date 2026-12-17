@@ -20,26 +20,9 @@ if [ -z "$iso" ] || [ ! -f "$iso" ]; then
 fi
 iso=$(cd "$(dirname "$iso")" && pwd)/$(basename "$iso")
 
-cd "$here"
-git submodule update --init ps2-native-recomp
+bash "$here/tools/patch_kit.sh"
 
 cd "$here/ps2-native-recomp"
-shopt -s nullglob
-for patch_file in "$here"/patches/*.patch; do
-  name=$(basename "$patch_file")
-  if git apply --check "$patch_file" 2> /dev/null; then
-    git apply "$patch_file"
-    echo "applied patches/$name"
-  elif git apply --reverse --check "$patch_file" 2> /dev/null; then
-    echo "patches/$name already applied"
-  else
-    echo "ps2-native-recomp has changes that do not match patches/$name" >&2
-    echo "reset it with: git -C ps2-native-recomp checkout . && git -C ps2-native-recomp clean -fd" >&2
-    exit 1
-  fi
-done
-shopt -u nullglob
-
 bash scripts/setup.sh --native-only
 # the addresses src/pcsettings hooks; the translator reads them from the game folder
 mkdir -p games/bouncer

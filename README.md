@@ -44,14 +44,15 @@ open the launcher directly. You can also drag a disc onto `Play.cmd` or run
 The same build from Git Bash in the repository root:
 
 ```bash
-git submodule update --init ps2-native-recomp
 bash tools/build.sh "/c/path/to/your/Bouncer, The (USA) (En,Ja).iso"
 ```
 
 `tools/build.sh`:
 
-1. applies this project's changes from `patches/` on top of the pinned
-   `ps2-native-recomp` submodule;
+1. fetches the pinned `ps2-native-recomp` submodule and applies this project's
+   changes from `patches/` (`tools/patch_kit.sh`). Run it again after an update:
+   your memory card and `keys.ini` stay, and edits found in the submodule are
+   kept in a `git stash` there;
 2. runs the toolkit setup and translates the game's code from your disc into
    C++ (anything the first pass did not see is translated on first use and
    cached for next time);
@@ -183,7 +184,7 @@ back to `docs/screenshots/title-main-menu.png`.
 - `ps2-native-recomp/` — pinned toolkit submodule (MIT). Its `games/bouncer/`,
   `generated/bouncer/`, `build/`, `tools/` and `third_party/` folders stay
   local (git-ignored).
-- `patches/` — our changes to the toolkit, applied by `tools/build.sh`.
+- `patches/` — our changes to the toolkit, applied by `tools/patch_kit.sh`.
 - `hub/` — the launcher source (`launcher.cpp`, `build.sh`).
 - `docs/` — reverse-engineering, performance and gate records, playtest pack
   and screenshots.

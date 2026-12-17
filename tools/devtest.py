@@ -254,8 +254,11 @@ def check():
         print(f"{'ok  ' if got == want else 'FAIL'} {what}" + ("" if got == want else f": got {got}, expected {want}"))
 
     git_bash = Path(os.environ.get("ProgramFiles", "")) / "Git/bin/bash.exe"  # plain "bash" can be WSL's
-    unit = subprocess.run([str(git_bash) if git_bash.exists() else "bash", "tests/run.sh"], cwd=ROOT, capture_output=True)
+    bash = str(git_bash) if git_bash.exists() else "bash"
+    unit = subprocess.run([bash, "tests/run.sh"], cwd=ROOT, capture_output=True)
     expect("menu model unit test", unit.returncode, 0)
+    kit = subprocess.run([bash, "tools/test_patch_kit.sh"], cwd=ROOT, stdout=subprocess.DEVNULL)
+    expect("patches go on a clean, a patched and an older toolkit folder", kit.returncode, 0)
 
     mine = [p for p in (GAME / "bouncer.ps2", GAME / "keys.ini") if p.exists()]
     players = [p.read_bytes() for p in mine]

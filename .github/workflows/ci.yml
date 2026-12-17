@@ -16,19 +16,22 @@ jobs:
         run: python -m py_compile tools/devtest.py tools/check_repo.py tools/bench.py tools/package.py tools/realtime_report.py tools/rtbench.py
       - name: Shell syntax
         shell: bash
-        run: bash -n tools/build.sh hub/build.sh
-      - name: Patches apply to pinned submodule in order
+        run: for f in tools/*.sh hub/build.sh; do bash -n "$f"; done
+      - name: Patches apply to the pinned submodule, and again
         shell: bash
         run: |
-          for patch in patches/*.patch; do
-            git -C ps2-native-recomp apply --check "$(pwd -W)/$patch"
-            git -C ps2-native-recomp apply "$(pwd -W)/$patch"
-          done
-      - name: Build portable toolchain and launcher
-        shell: bash
+          bash tools/test_patch_kit.sh
+          bash tools/patch_kit.sh
+      # not scripts/setup.sh: it also gets BusyBox, whose site answers 403 to GitHub's runners, and the launcher needs only the compiler
+      - name: Portable compiler
+        shell: powershell
         run: |
-          bash ps2-native-recomp/scripts/setup.sh --native-only
-          bash hub/build.sh
+          . .\ps2-native-recomp\scripts\portable.ps1
+          New-Item -ItemType Directory -Force -Path $archives | Out-Null
+          Install-Tool $tools[0]
+      - name: Build the launcher
+        shell: bash
+        run: bash hub/build.sh
       - name: Launcher selftest (synthetic ISO, no game data)
         shell: pwsh
         run: |
