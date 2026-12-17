@@ -43,6 +43,8 @@ handoff; keep it under two pages. Open work is in beads (`bd ready`), not here.
   The title's "Press START button" is part of a film and names no key; Enter is START there (`title_frame`).
 - Japanese menus draw other prompt entries: `write_japanese` (`OPTIONS_MENU_RE.md` section 13).
 - Where the Pause menus are used: 1 story fights, 2 (SKIP) story movies, 3 Survival and Versus.
+- Native 16:9 (`aspect` in `keys.ini`, default 4:3): `src/pcsettings/wide.cpp` and `WIDESCREEN.md`. The game's projection is widened, its 2D layer squeezed, the fight HUD kept at the edges; flat screens and movies are 4:3 with bars.
+  The Display page's new row sits between Window Size and VSync.
 - Layout units are not picture lines: picture y = layout y * 11 / 12 - 3, of 448.
 
 ## Goals (2026-12-17; full evidence in `PORT_GOALS.md`)
@@ -50,7 +52,7 @@ handoff; keep it under two pages. Open work is in beads (`bd ready`), not here.
 | Goal | Status | Next gap |
 |---|---|---|
 | G1 60 fps | Partial: Auto, 1x and 2x hold 60 in all four fights measured, the train roof included (RTX 4070 SUPER, hidden desktop); 3x 42 fps, 4x 19 fps | `bouncer-boq` (owner) |
-| G2 Settings menu | Scripted work done: all 7 pages, rebinding, mouse, device prompts in Options, all Pause menus (English and Japanese) and the game's other menus (English); `devtest.py check` 43/43 at 2317d82, not yet since | a person playing with it (`bouncer-c3t`) |
+| G2 Settings menu | Scripted work done: all 7 pages, rebinding, mouse, device prompts in Options, all Pause menus (English and Japanese) and the game's other menus (English); `devtest.py check` 43/43 at 71db77c on a free card (2026-12-17 10:48); not yet since native 16:9 | a person playing with it (`bouncer-c3t`) |
 | G3 Launcher | Partial: `Play.cmd` builds the launcher, which builds the game and shows the progress; run by script from a clean clone (`devtest.py setup`) | a person clicks through it (`bouncer-c3t`) |
 | G4 Playtest-ready | Partial: a clean clone builds with only Git and Python on the PC, in a folder with a space, accent and apostrophe, and runs; save, quit, load and play on works by script; no person has played it | `bouncer-c3t` |
 | G5 GitHub-ready | Partial: GitHub still serves the old commits by id | `bouncer-dd3` (owner) |
@@ -99,6 +101,7 @@ handoff; keep it under two pages. Open work is in beads (`bd ready`), not here.
   10:down 40:down 90:cross 205:down 220:cross`.
   `--select` is the story's character selection, `--title` the title. `--fight`, `--movie`, `--survival` and `--versus` start in play, where `start` opens the Pause menu:
   `shot p "100" --fight 20:start 50:down 65:cross`. `--japanese` has the game's menus in Japanese.
+- A story run played on by script, with the picture in its real shape: `work/story.py` and `work/w.py` (see `WIDESCREEN.md`). `work/wide_try.py` runs only the 16:9 checks of `devtest.py` (1 minute).
 - The fight checks need `work/g1_brawl.state`, which is ignored and only on this computer.
 - `python tools/devtest.py upscalers [part of a name]`: every upscaler on one held picture, 720p to 4K. `setup [disc]`: a first build from a clean clone in the temp folder, through `Play.cmd` and the launcher (3 minutes).
 - `python tools/play_on.py <state> <frame> <to frame>` plays the story on by itself (headless) and leaves pictures and states; that is how to reach later scenes.
@@ -148,14 +151,15 @@ handoff; keep it under two pages. Open work is in beads (`bd ready`), not here.
 
 ## Next step
 
-**First: `bouncer-f1m` needs one full `devtest.py check` on a free graphics card.** Its last commit (Auto goes back to 2x) has no 43/43: 29, 42, 41 and 41 of 43 on 2026-12-17, while another
-project's `gpu_load.py` kept the card at 100 % for most of the time. What failed in the last two is the pair of Pause menu checks with real keys in a fight window (`pause_window`); that fits the load, but is not
-proven to be only that. Look at `nvidia-smi` before and after the run. If they fail on a free card, suspect `host/auto_scale.hpp`. The rest of that bead is done: the train roof holds 60 fps, the slow
-runs had a busy card (`PERF_BASELINE.md`, "Later scenes again").
+**`bouncer-7sw`, native 16:9, is built and committed; what is left is checking it.** Evidence so far: the new 16:9 checks pass on their own (the middle of a fight at 16:9 is the 4:3
+picture, 1.7 of 255 apart; stretched it would be 29.7), unit tests and the launcher's self test pass, pictures of all scenes named in `WIDESCREEN.md` were looked at. Still open:
+1. One full `python tools/devtest.py check` on a free graphics card (expected 50/50: 43 and 7 new ones; also new is a press for the row in `CHANGE_ALL`).
+2. 60 fps at 16:9: `tools/rtbench.py --hidden` in the four fights with `aspect = 1` in the keys file it uses, against 4:3.
+3. The cuts from a movie to a scene and back, picture by picture: after Points Exchange of the first fight, frames 20725 to 20745 and 23265 to 23285 of the story played on from
+   `build/devtest/select.state` (6300). `work/story.py mv 1 build/devtest/select.state:6300 14300 2000` leaves `work/wide/mv_end.state` (20600) for it. Look for a movie shown at 16:9 or a scene at 4:3.
+4. The launcher's "Aspect ratio" row: look at a picture of it, and see that it writes `aspect` in `keys.ini`.
+Then close the bead and ask the owner, with the questions below: should the default be 16:9?
 Public `origin/main` is at 716fab1; what came after is local only. Ask before the next push.
-**Next without a person: `bouncer-7sw`, native 16:9**, which the owner asked for on 2026-12-17 ("not just stretching the picture"). One float gives a correct 16:9 scene in all four
-fights; the HUD is still stretched. `docs/WIDESCREEN.md` has the addresses, the design in six steps and the started patch `work/wide/wide_wip.patch`. Start with
-step 2 and 3: the probes in `src/pcsettings/probes.txt`, and look which of them fire in which scene. It replaces the launcher's "Widescreen 16:9", so that is no longer a question to the owner.
 Waiting for the owner or a person:
 1. `bouncer-c3t`: the playtest (`docs/PLAYTEST.md`), with sound, feel, a real pad, and clicking through `Play.cmd` and the launcher.
 2. `bouncer-boq`: may 3x and 4x stay offered below 60 fps?

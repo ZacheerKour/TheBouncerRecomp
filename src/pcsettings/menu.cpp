@@ -21,6 +21,7 @@ constexpr Row kRoot[] = {
 constexpr Row kDisplay[] = {
     {Kind::value, "Full Screen", kFullscreen},
     {Kind::value, "Window Size", kWindowSize},
+    {Kind::value, "Aspect Ratio", kAspect},
     {Kind::value, "VSync", kVsync},
     {Kind::value, "Overscan Crop", kOverscan},
     {Kind::defaults, "DEFAULT"},
@@ -104,6 +105,7 @@ constexpr const char *kUpscalers[] = {"Off", "Auto", "Spatial (FSR-style)", "Sha
 constexpr const char *kLooks[] = {"Crisp", "Crisp + smooth edges", "Soft", "Soft + smooth edges", "Sharp", "Sharp + smooth edges"};
 constexpr const char *kCrops[] = {"Off", "3%", "5%", "7%", "10%"};
 constexpr const char *kSizes[] = {"Custom", "480p", "720p", "960p", "1080p", "1200p", "1440p", "2160p"};
+constexpr const char *kAspects[] = {"4:3", "16:9"};
 constexpr const char *kVsyncs[] = {"Off", "On", "Fast (no tearing)"};
 constexpr const char *kFilters[] = {"Soft", "Sharp", "Sharpest"};
 constexpr const char *kApis[] = {"Automatic", "Direct3D 12", "Vulkan"};
@@ -121,6 +123,7 @@ constexpr Value kValues[] = {
     {kSticks, 0},
     {{}, 100, 10, 300, 10},  // mouse speed
     {kInverts, 0},
+    {kAspects, 0},
 };
 static_assert(std::size(kValues) == kCount);
 

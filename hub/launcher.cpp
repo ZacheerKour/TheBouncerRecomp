@@ -234,13 +234,26 @@ static int readKeysFullscreen() {
     }
     return found;
 }
+static int readKeysAspect() {  // 0 the game's 4:3, 1 native 16:9
+    std::ifstream f{std::filesystem::path(keysIniPath())};
+    std::string line;
+    int found = -1;
+    while (std::getline(f, line)) {
+        std::string t;
+        for (char ch : line) if (ch != ' ' && ch != '\t' && ch != '\r') t.push_back((char)std::tolower((unsigned char)ch));
+        if (t == "aspect=0" || t == "aspect=1") found = t.back() - '0';
+    }
+    return found;
+}
+static void writeKeysAspect(bool wide) { writeKeysKeyValue(keysIniPath(), "aspect", wide ? "1" : "0"); }
 static void writeKeysFullscreen(bool on) { writeKeysKeyValue(keysIniPath(), "fullscreen", on ? "on" : "off"); }
 // keys.ini is the owner: the game's PC SETTINGS writes these too.
 static void readKeys() {
-    const int scale = readKeysScale(), upscaler = readKeysUpscaler(), fullscreen = readKeysFullscreen();
+    const int scale = readKeysScale(), upscaler = readKeysUpscaler(), fullscreen = readKeysFullscreen(), aspect = readKeysAspect();
     if (scale >= 0) g_scale = scale;
     if (upscaler >= 0) g_upscaler = upscaler;
     if (fullscreen >= 0) g_fullscreen = fullscreen == 1;
+    if (aspect >= 0) g_wide = aspect == 1;
 }
 
 static void refreshDiscStatus() {
@@ -256,7 +269,6 @@ static void loadIni() {
         std::string k = line.substr(0, e), v = line.substr(e + 1);
         if (k == "disc") g_disc = widen(v);
         else if (k == "fullscreen") g_fullscreen = (v == "1" || v == "true");
-        else if (k == "widescreen") g_wide = (v == "1" || v == "true");
         else if (k == "scale") {
             if (v == "auto") g_scale = 0;
             else { try { g_scale = std::clamp(std::stoi(v), 0, 4); } catch (...) { g_scale = 0; } }
@@ -270,11 +282,12 @@ static void loadIni() {
 static void saveIni() {
     std::ofstream f(std::filesystem::path(g_ini), std::ios::trunc);
     f << "disc=" << narrow(g_disc) << "\nfullscreen=" << (g_fullscreen ? 1 : 0)
-      << "\nwidescreen=" << (g_wide ? 1 : 0) << "\nscale=" << g_scale
+      << "\nscale=" << g_scale
       << "\nupscaler=" << upscalerKeyWord(g_upscaler) << "\n";
     writeKeysScale(g_scale);
     writeKeysUpscaler(g_upscaler);
     writeKeysFullscreen(g_fullscreen);
+    writeKeysAspect(g_wide);
 }
 
 static void pickDisc() {
@@ -452,12 +465,12 @@ static bool launchGame() {
     std::wstring discArg = g_disc;
     std::wstring cmd = L"\"" + exe + L"\" games/bouncer/disc/SLUS_200.69 --disc \"" + discArg +
         L"\" " + (g_fullscreen ? L"--fullscreen" : L"--window") + L" --game-dir games/bouncer --memcard games/bouncer/bouncer.ps2";
-    if (g_wide) cmd += L" --widescreen";
     // Resolution is owned by games/bouncer/keys.ini; clear any inherited override
     // so the launcher and the in-game F1 settings stay in agreement.
     writeKeysScale(g_scale);
     writeKeysUpscaler(g_upscaler);
     writeKeysFullscreen(g_fullscreen);
+    writeKeysAspect(g_wide);
     SetEnvironmentVariableW(L"PS2_SCALE", nullptr);
     SetEnvironmentVariableW(L"PS2_WINDOW_TITLE", L"The Bouncer");
     backupCard();
@@ -596,7 +609,7 @@ static void draw(Graphics &g) {
             g.DrawString(value, -1, &f, RectF((float)rc.left, (float)rc.top, (float)(rc.right - rc.left - 14), (float)(rc.bottom - rc.top)), &sf, &tb);
         };
         row(g_optRc[0], g_settings && g_focus == 0, L"Fullscreen", g_fullscreen ? L"ON" : L"OFF", g_fullscreen);
-        row(g_optRc[1], g_settings && g_focus == 1, L"Widescreen 16:9", g_wide ? L"ON" : L"OFF", g_wide);
+        row(g_optRc[1], g_settings && g_focus == 1, L"Aspect ratio", g_wide ? L"16:9" : L"4:3", g_wide);
         row(g_upRc, g_settings && g_focus == 2, L"Output upscaler", upscalerLabel(g_upscaler), g_upscaler != 0);
         text(g, L"Resolution", 600, 348, 13, Color(255, 196, 36, 48), FontStyleBold);
         for (int i = 0; i < 5; ++i) {

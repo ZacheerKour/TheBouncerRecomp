@@ -56,17 +56,17 @@ SCENES = {
     "card_full": (3950, {**CARD_CHECK, 0x390FB8: 0}),  # "Do you want to commence the game anyway?"
     "card_none": (3950, {**CARD_CHECK, 0x390FB8: 1}),  # "To commence the game anyway, press the START button"
 }
-DEFAULTS = {"fullscreen": "off", "window_height": "720", "vsync": "2", "overscan": "0", "scale": "auto", "upscaler": "auto", "look": "sharp_edges", "sharp_2d": "sharp",
+DEFAULTS = {"fullscreen": "off", "window_height": "720", "aspect": "0", "vsync": "2", "overscan": "0", "scale": "auto", "upscaler": "auto", "look": "sharp_edges", "sharp_2d": "sharp",
             "show_fps": "0", "graphics_api": "0", "volume": "100", "mute_in_background": "0", "rumble": "100", "stick_deadzone": "0",
             "mouse_stick": "off", "mouse_speed": "1", "mouse_invert": "off"}
 TO_MENU = "down down cross"  # from the Options screen to the top page of PC SETTINGS
 # one step on every row, from that page; Full Screen comes last on its page, because it greys out Window Size
-CHANGE_ALL = ("cross down right down right down right up up up right triangle "
+CHANGE_ALL = ("cross down right down right down right down right up up up up right triangle "
               "down cross right down right down right down right triangle "
               "down cross right down right triangle "
               "down cross left down right triangle "
               "down cross left down right down right down right down right triangle")
-CHANGED = {"fullscreen": "on", "window_height": "480", "vsync": "0", "overscan": "3", "scale": "1", "upscaler": "spatial", "look": "crisp", "sharp_2d": "sharpest",
+CHANGED = {"fullscreen": "on", "window_height": "480", "aspect": "1", "vsync": "0", "overscan": "3", "scale": "1", "upscaler": "spatial", "look": "crisp", "sharp_2d": "sharpest",
            "show_fps": "1", "graphics_api": "1", "volume": "95", "mute_in_background": "1", "rumble": "90", "stick_deadzone": "5",
            "mouse_stick": "left", "mouse_speed": "1.1", "mouse_invert": "x"}
 
@@ -385,9 +385,13 @@ def check():
         larger = w.picture("larger").size
         w.press("left", then=1)
         expect("Window Size changes the window", [larger, w.picture("again").size], [(1280, 960), windowed.size])
+        w.press("down", "right", then=1)
+        wide = w.picture("aspect").size
+        w.press("left", then=1)
+        expect("Aspect Ratio changes the window", [wide, w.picture("aspect_back").size], [(1280, 720), windowed.size])
         w.press("down", "right")
         expect("VSync changes how pictures are presented", w.wait("presenting with Immediate"), True)
-        w.press("up", "up", "right")
+        w.press("up", "up", "up", "right")
         on = w.wait("[window] full screen on")
         time.sleep(1)
         full = w.picture("fullscreen")
@@ -484,6 +488,38 @@ def check():
         back = light(w.picture("resumed_again"))
         print("     brightness " + " ".join(f"{n:.0f}" for n in (playing, paused, still, clicked, again, back)))
         expect("Esc and EXIT pause and resume the fight", [n * 1.5 < playing for n in (paused, still, clicked, again, back)], [True, True, False, True, False])
+
+    # native 16:9: the same moment at 4:3 and at 16:9, whose middle three quarters must be the 4:3 picture
+    open_display, _ = timed("start down down down down cross cross", 70)
+    shapes = {}
+    for aspect in (0, 1):
+        keys.write_text(f"scale = 2\naspect = {aspect}\n", encoding="utf-8")
+        shapes[aspect] = pictures(f"aspect_{aspect}", [60, 330], open_display, "fight", keys=keys)
+    (fight, page), (wide_fight, wide_page) = shapes[0], shapes[1]
+    size = fight.size
+
+    def off(narrow, wide, box, wide_box):  # the mean difference, of 255
+        return sum(ImageStat.Stat(ImageChops.difference(area(narrow, box).resize(size), area(wide, wide_box).resize(size))).mean) / 3
+
+    middle, stretched = (off(fight, wide_fight, (0, 120, 640, 448), box) for box in ((80, 120, 560, 448), (0, 120, 640, 448)))
+    left, right = off(fight, wide_fight, (16, 18, 64, 66), (12, 18, 48, 66)), off(fight, wide_fight, (576, 18, 624, 50), (592, 18, 628, 50))
+    menu = off(page, wide_page, (16, 30, 624, 420), (92, 30, 548, 420))
+    print(f"     16:9 against 4:3: middle of the scene {middle:.1f} (stretched it would be {stretched:.1f}), faces of the HUD {left:.1f} and {right:.1f}, Display page {menu:.1f}")
+    expect("at 16:9 the scene shows more at both sides, and the HUD and the menu keep their shape", [middle < stretched / 2, left < 8, right < 8, menu < 4], [True] * 4)
+    expect("a movie stays 4:3", "the picture is 16:9" in run("aspect_movie", 120, [], keys=keys, scene="movie"), False)
+    keys.write_text("scale = 2\naspect = 1\n", encoding="utf-8")
+    with Window("wide_options", keys) as w:
+        flat = w.picture("wide_options")
+        expect("and so does a screen without a scene", [flat.size, bars(flat)], [(1280, 720), 0])
+    with Window("wide_fight", keys, "fight") as w:
+        expect("a fight fills the 16:9 window", bars(w.picture("wide_fight")) > 20, True)
+        w.press("esc", then=1)
+        w.click(320, 272, then=0.8)  # the tile
+        w.click(300, 80 + 36 * 2 + 16, then=0.8)  # Performance
+        w.click(450, 96)
+        w.picture("wide_performance")
+        expect("the mouse hits the rows of the Pause menu at 16:9", saved(keys, ["show_fps"]), {"show_fps": "1"})
+    keys.unlink()
 
     up = upscaler_pictures("fight", "3840x2160")
     (most, pixels), *same = (beside_menu(up[x], up[y]) for x, y in (("off", "auto"), ("auto", "spatial"), ("off", "sharp"), ("off", "off_again")))

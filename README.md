@@ -99,7 +99,7 @@ has not been exercised with a physical pad yet.
 
 ## Settings and performance
 
-- Launcher `SETTINGS`: Fullscreen, Widescreen 16:9, **Output upscaler**
+- Launcher `SETTINGS`: Fullscreen, Aspect ratio (4:3 or native 16:9), **Output upscaler**
   (Off / Auto / Spatial FSR-style / Sharp cubic), and internal render scale
   **Auto** (default: starts at 2x, precompiles 2x/1x, steps down to 1x only
   if sustained frames miss 60, i.e. 20 of the last 30, and tries 2x again
@@ -126,8 +126,10 @@ has not been exercised with a physical pad yet.
   60 fps on the reference GPU. The choices were compared in pictures of the
   window at these sizes; see [docs/UPSCALING_PLAN.md](docs/UPSCALING_PLAN.md)
   (G6).
-- Widescreen 16:9 is exposed as a flag, but it only stretches the 4:3
-  picture to 16:9: nothing more of the scene is seen. It is off by default.
+- Aspect ratio 16:9 is native: the scene shows more at both sides, the fight
+  HUD sits at the edges, and text and menus keep their shape. Movies and
+  full-screen menus stay 4:3 with bars. The default is 4:3
+  ([docs/WIDESCREEN.md](docs/WIDESCREEN.md)).
 
 ## Saves
 

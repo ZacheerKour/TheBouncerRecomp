@@ -44,3 +44,43 @@
 228c30
 # a movie shows its next picture
 29bf90
+# native 16:9 (wide.cpp): the game sets its projection, a stage is there, the fight HUD begins and ends
+110fe8
+1dd310
+2d6880
+2d6888
+# and the 34 places where its 2D code makes a GS coordinate of x
+1ff548
+1ff610
+1ff784
+1ff848
+1ff9dc
+1ffa4c
+2005f8
+2006c4
+200838
+200900
+200ccc
+200d3c
+20792c
+207ab4
+207c34
+207db8
+20805c
+208170
+208290
+2083b0
+2097cc
+20983c
+209c20
+209d08
+209df0
+209ed8
+2d7c88
+2d7cc4
+2d7f5c
+2d7f98
+2d8488
+2d84c4
+2d8944
+2d8980

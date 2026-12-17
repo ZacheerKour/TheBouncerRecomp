@@ -11,7 +11,7 @@ end to end yet.
    `ps2-native-recomp/games/bouncer/bouncer.ps2`.
 2. Start `TheBouncerRecomp.exe`. For a logging run, the game also writes a log
    copy to `ps2-native-recomp/games/bouncer/logs/ps2run_<date>_<time>.log`.
-3. Set the launcher to **1x native**, **windowed**, **widescreen off** for the
+3. Set the launcher to **1x native**, **windowed**, **aspect ratio 4:3** for the
    first pass. Leave the F1 overlay's settings at their defaults unless the
    test asks for a change.
 4. If something goes wrong, record the time, what you pressed, whether it
@@ -87,7 +87,10 @@ it.
 - Scripted save-resume now passes with a story save (`Bar - "Fate"`), but
   audio output, a clean-clone build and a human play-through have not been
   verified.
-- Widescreen only stretches the 4:3 picture to 16:9.
+- Native 16:9 (Aspect Ratio) was only checked by script. Please look for holes
+  or missing people at the sides, HUD or text in a wrong shape, and a wrong
+  shape of the picture when a scene, a movie or a menu begins. A change in the
+  Pause menu is complete once the game goes on.
 - The gamepad launcher path has not been tested with a physical pad.
 
 ## What has only been tested by script

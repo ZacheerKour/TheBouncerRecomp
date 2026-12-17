@@ -2,6 +2,7 @@
 // sounded by the game's functions. Addresses and structures: docs/OPTIONS_MENU_RE.md. The hooked instructions are listed in probes.txt.
 #include "game_text.hpp"
 #include "menu.hpp"
+#include "wide.hpp"
 
 #include "ps2/generated.hpp"
 #include "ps2/memory.hpp"
@@ -568,6 +569,7 @@ void pause_probe(Cpu &c, std::uint32_t pc, const Pause &menu) {
     if (pc == menu.begins) {  // once a frame
         g_paused = true;
         port_settings::menu_frame(page == 0 || page == our_page);
+        if (port_settings::wide()) port_settings::wide_scene();  // the game holds still behind it and makes no new picture
         make_room();
         write_pause_prompts(page == 0, page == our_page && g_menu.page != pcs::Page::root);
     } else if (pc == menu.tile) {  // the top page has drawn its labels (the object is in s6)
@@ -588,30 +590,37 @@ void pause_probe(Cpu &c, std::uint32_t pc, const Pause &menu) {
     }
 }
 
+// a frame of a menu that fills the screen
+void flat_menu(bool follows_pointer) {
+    port_settings::menu_frame(follows_pointer);
+    wide::flat_screen();
+}
+
 void on_probe(Cpu &c, std::uint32_t pc) {
+    if (wide::probe(c, pc)) return;
     for (const Pause &menu : kPauses)
         for (const std::uint32_t at : {menu.begins, menu.tile, menu.steer, menu.framing, menu.page, menu.done})
             if (pc == at) return pause_probe(c, pc, menu);
     for (const auto &bar : kBarHooks)
         if (pc == bar.pc) {
-            port_settings::menu_frame(false);
+            flat_menu(false);
             if (pc == 0x26769C) write_sensitivity_row();
             c.r[bar.reg].sd[0] = device_bar(c.r[bar.reg].w[0]);
             return;
         }
     switch (pc) {
     // two screens that find their bar in a list begin to draw: Bouncer Points Exchange, and LANGUAGE SELECTION while it opens and closes
-    case 0x211A08: return port_settings::menu_frame(false), st32(0x3484A4, device_bar(0x347238));
-    case 0x225108: return port_settings::menu_frame(false), st32(0x34C900, device_bar(0x34BD60));
+    case 0x211A08: return flat_menu(false), st32(0x3484A4, device_bar(0x347238));
+    case 0x225108: return flat_menu(false), st32(0x34C900, device_bar(0x34BD60));
     case 0x20DA60: {  // the story's character selection: one prompt, "Display/hide EXTRA SKILLS" with Square
         const std::string name = port_settings::prompt(keymap::Square);
-        port_settings::menu_frame(false);
+        flat_menu(false);
         for (const std::uint32_t size : {0x346194, 0x346198}) number(size, name.empty() ? 25.0f : 0.0f);
         return write_line(0x346348, 0x380F50, name, 0x380F50, name);
     }
     case 0x2289E8: {  // "Do you want to commence the game anyway?", Yes or No
         const std::string yes = port_settings::prompt(keymap::Cross);
-        port_settings::menu_frame(false);
+        flat_menu(false);
         return write_line(0x34CE38, 0x382690, "(" + yes + " : Yes   " + port_settings::prompt(keymap::Triangle) + " : No)", 0, yes);
     }
     case 0x228C30: {  // "To commence the game anyway, press the START button": no menu, so the key is the one of the game
@@ -619,12 +628,13 @@ void on_probe(Cpu &c, std::uint32_t pc) {
         return write_line(0x34CE54, 0x382868, "press " + start + ".)", 0, start);
     }
     case 0x29BF90:  // a movie's next picture: the title, with its "Press START button", is the end of \MOVIE1\DEMO.DAT
+        wide::movie();
         if (const std::uint32_t name = ld32(0x391710) + 0x17E000; ld32(name + 8) == 0x4D45445C && ld32(name + 12) == 0x41442E4F) port_settings::title_frame();
         return;
     case 0x240058: {  // the Options screen's frame begins
         const std::uint32_t page = ld32(kPage);
         g_paused = false;
-        port_settings::menu_frame(page == 0 || page == kOurPage);
+        flat_menu(page == 0 || page == kOurPage);
         return write_prompts(page == kOurPage && g_menu.page != pcs::Page::root);
     }
     // the top page has drawn its tiles and labels, and goes on with the strips (the object is in s6 or s0)
