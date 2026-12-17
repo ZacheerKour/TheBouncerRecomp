@@ -22,7 +22,7 @@ jobs:
         run: |
           bash tools/test_patch_kit.sh
           bash tools/patch_kit.sh
-      # not scripts/setup.sh: it also gets BusyBox, whose site answers 403 to GitHub's runners, and the launcher needs only the compiler
+      # not scripts/setup.sh: it also gets BusyBox, whose site answers some of GitHub's runners with 403, and the launcher needs only the compiler
       - name: Portable compiler
         shell: powershell
         run: |

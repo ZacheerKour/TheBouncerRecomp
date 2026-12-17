@@ -53,7 +53,7 @@ handoff; keep it under two pages. Open work is in beads (`bd ready`), not here.
 | G2 Settings menu | Scripted work done: all 7 pages, rebinding, mouse, device prompts in Options, all Pause menus (English and Japanese) and the game's other menus (English); `devtest.py check` 42/42 | a person playing with it (`bouncer-c3t`) |
 | G3 Launcher | Partial | setup progress in the launcher |
 | G4 Playtest-ready | Partial: a clean clone builds with only Git and Python on the PC, in a folder with a space, accent and apostrophe, and runs; save, quit, load and play on works by script; no person has played it | `bouncer-c3t` |
-| G5 GitHub-ready | Partial: a private path in old history | `bouncer-dd3` (owner) |
+| G5 GitHub-ready | Partial: GitHub still serves the old commits by id | `bouncer-dd3` (owner) |
 | G6 Upscaling | Partial: Auto and Spatial are edge-directed (FSR 1 EASU) and differ from Off with the default look | compare at 720p, 1080p and 4K, and 16:9 (`UPSCALING_PLAN.md`) |
 
 ## Decisions by the owner
@@ -113,7 +113,7 @@ handoff; keep it under two pages. Open work is in beads (`bd ready`), not here.
 
 - Unpacking with Git Bash's `tar`: it cannot read a zip, and new Git for Windows has no `unzip`. `build.sh` hands the toolkit Windows' own `tar.exe`.
 - An absolute path with an apostrophe as an argument of `git`, `clang` and other Windows programs in Git Bash: it is not translated. Use relative paths in scripts.
-- The toolkit's `setup.sh` in the GitHub workflow: frippery.org (BusyBox) answers 403 to GitHub's runners. The workflow gets the compiler only.
+- The toolkit's `setup.sh` in the GitHub workflow: frippery.org (BusyBox) answers some of GitHub's runners with 403, and it unpacks with the wrong `tar` (above). The workflow gets the compiler only.
 - Lanczos2 as the Spatial upscaler: nearly the same curve as the Sharp look's cubic.
 - Naming the key on the title: the words are in the film's pictures, and the game's font is not in RAM while a film plays.
 - A crop given in 640x448 units on a picture of `pictures()`: those are 1280x896 with keys. Use `area()` in `check`.
@@ -142,8 +142,8 @@ handoff; keep it under two pages. Open work is in beads (`bd ready`), not here.
 
 ## Next step
 
-`bouncer-3ie` and `bouncer-b8r` are closed (2026-12-16), and the build half of `bouncer-c3t` is done. The GitHub workflow failed on
-frippery.org and is fixed in a commit that is not pushed: its steps passed on a fresh clone here, so look at `gh run list` after the next push (ask first).
+`bouncer-3ie` and `bouncer-b8r` are closed (2026-12-16), and the build half of `bouncer-c3t` is done. The GitHub workflow failed in
+the toolkit's setup and is fixed in a commit that is not pushed: its steps passed on a fresh clone here, so look at `gh run list` after the next push (ask first).
 What is left needs the owner or a person:
 1. `bouncer-c3t`: the playtest (`docs/PLAYTEST.md`), with sound, feel, a real pad, and clicking through `Play.cmd` and the launcher.
 2. `bouncer-boq`: 4x at 19 fps. Either the owner says 3x and 4x may stay offered below 60 fps, or the toolkit's rasteriser has to draw the game's
