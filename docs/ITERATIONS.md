@@ -10,7 +10,7 @@
   target. Steady 60 fps and the 371/600 picture cadence are not yet explained.
 - Details: `docs/PERF_BASELINE.md`.
 
-## Iteration 2 — P0 launcher DPI + 4x (`d3c35bb`)
+## Iteration 2 — P0 launcher DPI + 4x (`10cb7a1`)
 
 - Launcher opts into per-monitor DPI awareness v2 at startup.
 - Launcher exposes 1x-4x internal scale, matching the runtime range; keyboard,

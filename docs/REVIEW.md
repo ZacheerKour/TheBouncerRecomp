@@ -1,7 +1,7 @@
 # Repository review and path to a fully native, modern-resolution, 60 fps port
 
 Date: 2026-12-15
-Reviewed commit: `9b5e3eb` on `ZacheerKour/TheBouncerRecomp`
+Reviewed commit: `68b4544` on `ZacheerKour/TheBouncerRecomp`
 Scope: repository, pinned `ps2-native-recomp` submodule, build scripts, launcher,
 runtime architecture, current evidence from scripted runs, and the gaps against
 the original requirements.
