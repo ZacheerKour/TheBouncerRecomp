@@ -142,8 +142,9 @@ handoff; keep it under two pages. Open work is in beads (`bd ready`), not here.
 
 ## Next step
 
-`bouncer-3ie` and `bouncer-b8r` are closed (2026-12-16), and the build half of `bouncer-c3t` is done. The GitHub workflow failed in
-the toolkit's setup and is fixed in a commit that is not pushed: its steps passed on a fresh clone here, so look at `gh run list` after the next push (ask first).
+`bouncer-3ie` and `bouncer-b8r` are closed (2026-12-16), and the build half of `bouncer-c3t` is done. Pushed on 2026-12-17 (6013146): the GitHub
+workflow then passed up to the launcher's selftest, which hung. The launcher was linked to `XINPUT1_3.dll`, which Windows 10 and 11 do not have; it
+loads `xinput1_4.dll` itself now. Not pushed yet (ask first); when that run is green, close the bead "Launcher does not start without XINPUT1_3.dll".
 What is left needs the owner or a person:
 1. `bouncer-c3t`: the playtest (`docs/PLAYTEST.md`), with sound, feel, a real pad, and clicking through `Play.cmd` and the launcher.
 2. `bouncer-boq`: 4x at 19 fps. Either the owner says 3x and 4x may stay offered below 60 fps, or the toolkit's rasteriser has to draw the game's

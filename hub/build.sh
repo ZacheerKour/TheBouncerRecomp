@@ -10,5 +10,5 @@ cxx="ps2-native-recomp/tools/portable/llvm-mingw/bin/clang++.exe"
 }
 "$cxx" --target=x86_64-w64-mingw32 -municode -mwindows -O2 -std=c++17 \
   hub/launcher.cpp -o TheBouncerRecomp.exe \
-  -lgdiplus -lcomdlg32 -lole32 -lshlwapi -lshell32 -lxinput -static
+  -lgdiplus -lcomdlg32 -lole32 -lshlwapi -lshell32 -static
 echo "Built $PWD/TheBouncerRecomp.exe"

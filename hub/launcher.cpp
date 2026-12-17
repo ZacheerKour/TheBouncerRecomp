@@ -473,7 +473,10 @@ static void activate(int n) {
 }
 static void pad_poll() {
     if (GetForegroundWindow() != g_hwnd) return;
-    XINPUT_STATE xs{}; if (XInputGetState(0, &xs) != ERROR_SUCCESS) return;
+    // Loaded here, not linked: LLVM-MinGW links XINPUT1_3.dll, which Windows 10 and 11 do not have, and then the launcher does not start.
+    static const HMODULE xinput = LoadLibraryExW(L"xinput1_4.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
+    static const auto getState = xinput ? reinterpret_cast<DWORD (WINAPI *)(DWORD, XINPUT_STATE *)>(GetProcAddress(xinput, "XInputGetState")) : nullptr;
+    XINPUT_STATE xs{}; if (!getState || getState(0, &xs) != ERROR_SUCCESS) return;
     WORD b = xs.Gamepad.wButtons, pressed = b & ~g_padPrev; g_padPrev = b;
     if (!pressed) return;
     int top = g_settings ? 5 : 2;
