@@ -114,6 +114,7 @@ handoff; keep it under two pages. Open work is in beads (`bd ready`), not here.
 - Unpacking with Git Bash's `tar`: it cannot read a zip, and new Git for Windows has no `unzip`. `build.sh` hands the toolkit Windows' own `tar.exe`.
 - An absolute path with an apostrophe as an argument of `git`, `clang` and other Windows programs in Git Bash: it is not translated. Use relative paths in scripts.
 - The toolkit's `setup.sh` in the GitHub workflow: frippery.org (BusyBox) answers some of GitHub's runners with 403, and it unpacks with the wrong `tar` (above). The workflow gets the compiler only.
+- Linking the launcher with `-lxinput`: that is `XINPUT1_3.dll`, which Windows 10 and 11 do not have. This PC has it, so only GitHub showed it.
 - Lanczos2 as the Spatial upscaler: nearly the same curve as the Sharp look's cubic.
 - Naming the key on the title: the words are in the film's pictures, and the game's font is not in RAM while a film plays.
 - A crop given in 640x448 units on a picture of `pictures()`: those are 1280x896 with keys. Use `area()` in `check`.
@@ -142,9 +143,8 @@ handoff; keep it under two pages. Open work is in beads (`bd ready`), not here.
 
 ## Next step
 
-`bouncer-3ie` and `bouncer-b8r` are closed (2026-12-16), and the build half of `bouncer-c3t` is done. Pushed on 2026-12-17 (6013146): the GitHub
-workflow then passed up to the launcher's selftest, which hung. The launcher was linked to `XINPUT1_3.dll`, which Windows 10 and 11 do not have; it
-loads `xinput1_4.dll` itself now. Not pushed yet (ask first); when that run is green, close the bead "Launcher does not start without XINPUT1_3.dll".
+`bouncer-3ie`, `bouncer-b8r` and `bouncer-61c` are closed, and the build half of `bouncer-c3t` is done. Everything up to 716fab1 is on the public `main`
+(2026-12-17), and the GitHub workflow is green for the first time (run 50089860495). Ask before the next push.
 What is left needs the owner or a person:
 1. `bouncer-c3t`: the playtest (`docs/PLAYTEST.md`), with sound, feel, a real pad, and clicking through `Play.cmd` and the launcher.
 2. `bouncer-boq`: 4x at 19 fps. Either the owner says 3x and 4x may stay offered below 60 fps, or the toolkit's rasteriser has to draw the game's
