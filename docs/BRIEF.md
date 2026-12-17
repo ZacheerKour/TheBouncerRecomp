@@ -13,6 +13,8 @@ handoff; keep it under two pages. Open work is in beads (`bd ready`), not here.
   0005 hooks and calls into game code; 0006 settings for a port's own menu. There is no
   0004 any more. The submodule's working tree must equal all patches applied. To write
   0006 again after a change there: `bash tools/make_patch.sh`.
+- `tools/patch_kit.sh` (called by `build.sh`) brings the submodule to the pin plus `patches/` from any state: it compares git
+  trees, and puts older patches or edits in a `git stash` there. So write 0006 before running `build.sh` here. `tools/test_patch_kit.sh` checks it.
 - `src/pcsettings` is our menu, drawn by the game's own functions. `menu.cpp` is the model
   (pages, rows, cursor) and knows nothing about the game. `bouncer_menu.cpp` hooks the
   Options screen and the three Pause menus at the addresses in `probes.txt` and draws. `game_text.hpp` turns text into
@@ -47,12 +49,12 @@ handoff; keep it under two pages. Open work is in beads (`bd ready`), not here.
 
 | Goal | Status | Next gap |
 |---|---|---|
-| G1 60 fps | Auto, 1x and 2x hold 59.9 to 60.3 fps in the first brawl (RTX 4070 SUPER); 4x is 19 fps | `bouncer-boq`; game clock against a wall clock; a heavier scene |
-| G2 Settings menu | Scripted work done: all 7 pages, rebinding, mouse, device prompts in Options, all Pause menus (English and Japanese) and the game's other menus (English); `devtest.py check` 41/41 | a person playing with it (`bouncer-c3t`) |
-| G3 Launcher | Partial | setup progress in the launcher; spaces and accents in paths |
-| G4 Playtest-ready | Partial: save, quit, load and play on works by script; no person has played it | `bouncer-c3t` |
+| G1 60 fps | Auto, 1x and 2x hold 59.9 to 60.3 fps in the first brawl (RTX 4070 SUPER); 4x is 19 fps | `bouncer-boq` (the cause is known: the game's full-screen blur and glow passes); a heavier scene |
+| G2 Settings menu | Scripted work done: all 7 pages, rebinding, mouse, device prompts in Options, all Pause menus (English and Japanese) and the game's other menus (English); `devtest.py check` 42/42 | a person playing with it (`bouncer-c3t`) |
+| G3 Launcher | Partial | setup progress in the launcher |
+| G4 Playtest-ready | Partial: a clean clone builds with only Git and Python on the PC, in a folder with a space, accent and apostrophe, and runs; save, quit, load and play on works by script; no person has played it | `bouncer-c3t` |
 | G5 GitHub-ready | Partial: a private path in old history | `bouncer-dd3` (owner) |
-| G6 Upscaling | Partial: the presented picture can be captured now | `bouncer-b8r`: with the default look, Off = Sharp and Auto = Spatial, and the two differ by 1/255 |
+| G6 Upscaling | Partial: Auto and Spatial are edge-directed (FSR 1 EASU) and differ from Off with the default look | compare at 720p, 1080p and 4K, and 16:9 (`UPSCALING_PLAN.md`) |
 
 ## Decisions by the owner
 
@@ -109,6 +111,10 @@ handoff; keep it under two pages. Open work is in beads (`bd ready`), not here.
 
 ## Dead ends
 
+- Unpacking with Git Bash's `tar`: it cannot read a zip, and new Git for Windows has no `unzip`. `build.sh` hands the toolkit Windows' own `tar.exe`.
+- An absolute path with an apostrophe as an argument of `git`, `clang` and other Windows programs in Git Bash: it is not translated. Use relative paths in scripts.
+- The toolkit's `setup.sh` in the GitHub workflow: frippery.org (BusyBox) answers 403 to GitHub's runners. The workflow gets the compiler only.
+- Lanczos2 as the Spatial upscaler: nearly the same curve as the Sharp look's cubic.
 - Naming the key on the title: the words are in the film's pictures, and the game's font is not in RAM while a film plays.
 - A crop given in 640x448 units on a picture of `pictures()`: those are 1280x896 with keys. Use `area()` in `check`.
 - Comparing pictures with the render scale on Auto: a busy PC drops one run to 1x. `pictures()` pins it to 2x. Odd frames are a line lower than even ones.
@@ -136,8 +142,11 @@ handoff; keep it under two pages. Open work is in beads (`bd ready`), not here.
 
 ## Next step
 
-The owner's PC Settings menu and the device prompts are done as far as scripts can tell (`bouncer-hs6.4` to `.8`, closed with their evidence). What is
-left of them needs a person: sound, feel, a real pad (`devtest.py window`, ask first). Next, by `bd ready`:
-1. `bouncer-3ie`: `build.sh` fails on a submodule that is already patched. Small, and in the way of `bouncer-c3t`.
-2. `bouncer-b8r`: the Upscaler row, where Off = Sharp and Auto = Spatial with the default look. Then `bouncer-boq` (4x at 19 fps).
-3. `bouncer-c3t`: the clean-clone build in a path with spaces; the playtest itself needs a person. `bouncer-dd3` needs the owner.
+`bouncer-3ie` and `bouncer-b8r` are closed (2026-12-16), and the build half of `bouncer-c3t` is done. The GitHub workflow failed on
+frippery.org and is fixed in a commit that is not pushed: its steps passed on a fresh clone here, so look at `gh run list` after the next push (ask first).
+What is left needs the owner or a person:
+1. `bouncer-c3t`: the playtest (`docs/PLAYTEST.md`), with sound, feel, a real pad, and clicking through `Play.cmd` and the launcher.
+2. `bouncer-boq`: 4x at 19 fps. Either the owner says 3x and 4x may stay offered below 60 fps, or the toolkit's rasteriser has to draw the game's
+   full-screen blur and glow passes at 2x (`PERF_BASELINE.md`, "Where fixed 4x spends its time"): a project of its own.
+3. `bouncer-dd3`: rewriting the history, the owner's word. `bouncer-oyc`: needs a PS2 or PCSX2 to compare with.
+Without a person: pictures of the upscaler at 720p, 1080p and 4K (G6), a heavier scene at 60 fps (G1), setup progress in the launcher (G3).

@@ -117,8 +117,8 @@ has not been exercised with a physical pad yet.
   [docs/PERF_BASELINE.md](docs/PERF_BASELINE.md) and
   [docs/PORT_GOALS.md](docs/PORT_GOALS.md).
 - Native upscaling: first slice exists — separate `upscaler` setting
-  (Off/Auto/Spatial/Sharp) in launcher and F1 overlay, and a spatial
-  Lanczos2 + RCAS-style present pass; 1080p/1440p/3440x1440/4K state tests hold
+  (Off/Auto/Spatial/Sharp) in launcher and F1 overlay, and an
+  edge-directed (FSR 1 style) present pass; 1080p/1440p/3440x1440/4K state tests hold
   60 fps on the reference GPU. Present-output visual matrix and window/output
   resolution UI remain open; see [docs/UPSCALING_PLAN.md](docs/UPSCALING_PLAN.md)
   (G6).

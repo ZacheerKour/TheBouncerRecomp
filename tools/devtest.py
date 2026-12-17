@@ -405,9 +405,9 @@ def check():
         spatial = part("upscaler_spatial", 0.75, 0.9)
         w.press("right", then=1)
         cubic = part("upscaler_cubic", 0.75, 0.9)
-        most = [difference(sharp, crisp), difference(crisp, spatial), difference(crisp, cubic)]
-        print(f"     largest difference of 255: look sharp to crisp {most[0]}, crisp to spatial upscaler {most[1]}, to cubic {most[2]}")
-        expect("Picture Look and Upscaler change the presented picture", [n > 10 for n in most], [True] * 3)
+        most = [difference(sharp, crisp), difference(crisp, spatial), difference(crisp, cubic), difference(spatial, cubic)]
+        print(f"     largest difference of 255: look sharp to crisp {most[0]}, crisp to spatial upscaler {most[1]}, to cubic {most[2]}, spatial to cubic {most[3]}")
+        expect("Picture Look and Upscaler change the presented picture", [n > 10 for n in most], [True] * 4)
         w.press("e", "down", "enter", then=0.8)  # Performance
         without = part("no_fps", 0, 0.13)
         w.press("right", then=2.5)

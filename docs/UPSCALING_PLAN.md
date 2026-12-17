@@ -139,3 +139,13 @@ upscaler, no output test matrix and no acceptance gate for modern resolutions.
   - Limitation found: `--frames-dir` captures the internal GS picture
     (`1280x896` at 2x), not the present-pass window output, so the visual
     comparison screenshots still need a present-output capture route.
+- 2026-12-16 (`bouncer-b8r`): the Lanczos2 weights are replaced by the
+  edge-directed kernel of FSR 1 (EASU; licence in `THIRD_PARTY.md`), since
+  Lanczos2 is nearly the cubic of the Sharp look: with the default look, Off
+  and Auto were at most 2/255 apart in a fight at 3440x1440. Now up to 34/255
+  at 2x (1,031 pixels of a 1900x160 strip over 8/255) and 31/255 at 1x (3,871
+  pixels), where slanted floor lines and outlines lose their steps. Off and
+  Sharp stay the same picture with a Sharp look: Off leaves it to the look,
+  Sharp is that look whatever the look is. `devtest.py check` compares
+  Spatial with Sharp. EASU does not add anti-aliasing: hard stairs of the 3D
+  picture itself stay.

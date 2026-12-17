@@ -131,6 +131,23 @@ So 1x and 2x hold 60 fps; 3x (~42 fps) and forced 4x (~20 fps) do not. The
 hardware card path is slower at 4x because it falls back/writes back large
 pictures (208M pixels in 299 frames). No existing toolkit knob fixes 4x.
 
+### Game clock against a wall clock (2026-12-16)
+
+Survival, Auto scale, real window on the hidden desktop: the game's timer went
+from 0'03"23 to 1'33"39 (90.16 s) while the wall clock advanced 90.28 s, +/- 0.1 s
+for taking the pictures. So the game runs at its real speed.
+
+### Where fixed 4x spends its time (2026-12-16, `PS2_GPU_PROFILE`, `bouncer-boq`)
+
+Brawl state, guest frames 28700-28720, full screen 3440x1440 on the hidden
+desktop: raster 40.7 ms a frame at 4x, 11.4 ms at 2x (times vary with the
+card's clock). In one frame of 49 ms, 39.6 ms were 158 full-screen sprites
+whose texture is a picture the game drew before: its blur and glow chain. The
+first three of them (6 sprites each, 17,920 tiles) took 12 ms. All triangles
+together took 5 ms. So the tile lists and the 3D are not the problem; a fix
+has to draw those passes at 2x, or read and write them faster, in the
+toolkit's rasteriser.
+
 ### Auto scale (2026-12-16, same 299-frame brawl state)
 
 `keys.ini` and the launcher now default to **Auto**. Auto starts at 2x,
@@ -225,9 +242,8 @@ pacing or G1.
    raster shader (shader cost, overdraw, tile lists).
 2. Capture runtime screenshots at title (3300), menu (3600), brawl (28800,
    30000) with the same route so the measured scenes have visual evidence.
-3. Read the in-game Play Time after a 2-minute brawl and compare with a wall
-   clock (the saved test card shows Play Time 0:02); add the same check for
-   the Pause menu and a later/heavier scene.
+3. Measure a later, heavier scene. (The game clock was compared with a wall
+   clock on 2026-12-16, see above.)
 4. Check the audio stretcher's stretched windows and test with
    `scripts/audio_gaps.py` on an in-engine WAV dump.
 5. Only after 4x/Auto pass, measure the weakest-GPU target. Auto was also

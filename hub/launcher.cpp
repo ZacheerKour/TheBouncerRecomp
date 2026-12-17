@@ -30,7 +30,7 @@ static ULONG_PTR g_gdiplusToken;
 static std::wstring g_base, g_ini, g_art;
 static Bitmap *g_artBmp = nullptr;
 static int g_scale = 0;  // 0 auto (step down to hold 60 fps), 1..4 fixed
-static int g_upscaler = 1;  // 0 off, 1 auto, 2 spatial (Lanczos + RCAS), 3 sharp (cubic)
+static int g_upscaler = 1;  // 0 off, 1 auto, 2 spatial (edge-directed, as in FSR 1), 3 sharp (cubic)
 static bool g_fullscreen = false, g_wide = false, g_settings = false;
 static int g_hover = -1;
 static int g_focus = 0;

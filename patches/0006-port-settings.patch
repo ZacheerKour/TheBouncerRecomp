@@ -1,5 +1,5 @@
 diff --git a/host/keymap.cpp b/host/keymap.cpp
-index 18dc6eb..98db282 100644
+index 18dc6eb..7629a98 100644
 --- a/host/keymap.cpp
 +++ b/host/keymap.cpp
 @@ -194,12 +194,61 @@ const char *sharp_2d_word(int sharp) {
@@ -123,7 +123,12 @@ index 18dc6eb..98db282 100644
      t +=
          "\n# The mouse can also push a stick (off, left or right). Off: the mouse only clicks. On: the pointer is locked in the window\n"
          "# and moving the mouse pushes that stick; mouse_speed is how far (1 is a good start). mouse_invert turns a direction\n"
-@@ -425,6 +512,10 @@ std::string default_file_text() {
+@@ -421,10 +508,14 @@ std::string default_file_text() {
+         "#   soft_edges    soft, and the jagged stairs along edges are smoothed\n"
+         "look = " + std::string(look_word(kDefaultLook)) + "\n"
+         "\n# Output upscaling (separate from the inner resolution and from look): how the finished picture is enlarged to the window or\n"
+-        "# desktop. off leaves it to look; auto uses the spatial pass when enlarging with the sharp look; spatial is a Lanczos + RCAS\n"
++        "# desktop. off leaves it to look; auto uses the spatial pass when enlarging with the sharp look; spatial is an FSR 1\n"
          "# style pass (also accepted as fsr1); sharp is the cubic Catmull-Rom + adaptive sharpening pass. PS2_UPSCALER wins over this\n"
          "# line for a run.\n"
          "upscaler = " + std::string(upscaler_word(kDefaultUpscaler)) + "\n"
@@ -172,10 +177,10 @@ index 18dc6eb..98db282 100644
      }
  }
 diff --git a/host/keymap.hpp b/host/keymap.hpp
-index 68531d6..024b6cb 100644
+index 68531d6..a86c440 100644
 --- a/host/keymap.hpp
 +++ b/host/keymap.hpp
-@@ -27,8 +27,23 @@ enum Action {
+@@ -27,16 +27,34 @@ enum Action {
  constexpr int kMouseLeft = 1000, kMouseMiddle = 1001, kMouseRight = 1002, kMouseX1 = 1003, kMouseX2 = 1004;
  constexpr int kWheelUp = 1010, kWheelDown = 1011;
  
@@ -199,8 +204,10 @@ index 68531d6..024b6cb 100644
      int mouse_stick = 0;       // 0 the mouse moves no stick, 1 it pushes the left stick, 2 the right stick
      double mouse_speed = 1.0;  // 0.1 to 10
      int mouse_invert = 0;      // 0 none, 1 left-right, 2 up-down, 3 both
-@@ -37,6 +52,9 @@ struct Config {
-     int upscaler = 1;          // output upscaling pass: 0 off (use look), 1 auto, 2 spatial (Lanczos + RCAS), 3 sharp (cubic); default auto
+     double mouse_deadzone = 0; // 0 to 0.9: how far the stick jumps out as soon as the mouse moves
+     int look = -1;             // the picture look (F2) written in keys.ini, -1 when the file has no 'look' line
+-    int upscaler = 1;          // output upscaling pass: 0 off (use look), 1 auto, 2 spatial (Lanczos + RCAS), 3 sharp (cubic); default auto
++    int upscaler = 1;          // output upscaling pass: 0 off (use look), 1 auto, 2 spatial (edge-directed, as in FSR 1), 3 sharp (cubic); default auto
      int scale = 0;             // the inner resolution used at the next start: 0 auto (step down to hold 60 fps), 1 to 4 fixed; default auto
      int sharp_2d = -1;         // how upscaled 2D art is filtered (0 soft, 1 sharp, 2 sharpest) at the next start, -1 when the file has no line
 +    int overscan = 0;          // how much of the picture's border is cut off: 0 none, 1 to 4 = 3, 5, 7, 10 percent
@@ -209,6 +216,15 @@ index 68531d6..024b6cb 100644
      std::string pace;          // the picture pace ('30', '60', 'off', ...; ps2/pace.hpp) used at the next start, "" when the file has no 'pace' line
  };
  
+@@ -47,7 +65,7 @@ const char *look_name(int look);           // "Soft + smooth edges", for the tit
+ const char *look_word(int look);           // the word written in keys.ini
+ // keys.ini text with its 'look' line set to `look` (other lines untouched; the line is added at the end when missing)
+ std::string with_look(const std::string &file_text, int look);
+-// Output upscaling pass (separate from internal scale): off, auto, spatial (Lanczos + RCAS) or sharp (cubic).
++// Output upscaling pass (separate from internal scale): off, auto, spatial (edge-directed, as in FSR 1) or sharp (cubic).
+ constexpr int kUpscalerCount = 4;
+ constexpr int kDefaultUpscaler = 1;
+ const char *upscaler_name(int upscaler);   // "Auto", "Spatial (FSR-style)", ...
 @@ -61,6 +79,12 @@ std::string with_scale(const std::string &file_text, int scale);
  // the same for the 'sharp_2d' line (the quick menu's 2D art filter, used when the game starts the next time)
  std::string with_sharp_2d(const std::string &file_text, int sharp);
@@ -320,7 +336,7 @@ index 050d756..eda46e1 100644
          const long s = std::clamp(std::lround(v * scale), -32768L, 32767L);
          return static_cast<std::uint8_t>((s + 32768) >> 8);
 diff --git a/host/window.cpp b/host/window.cpp
-index 93c4204..017b179 100644
+index 93c4204..36dd700 100644
 --- a/host/window.cpp
 +++ b/host/window.cpp
 @@ -47,6 +47,7 @@
@@ -359,8 +375,12 @@ index 93c4204..017b179 100644
  };
  
  SDL_Window *g_window = nullptr;
-@@ -130,8 +127,7 @@ bool g_look_forced = false;
- // Output upscaling pass (bits 3..4 of video_options): 0 off, 1 auto, 2 spatial (Lanczos + RCAS), 3 sharp (cubic).
+@@ -127,11 +124,10 @@ int g_last_dx = 0, g_last_dy = -1;  // the last direction the walk keys gave, fo
+ // change). The choice sits in keys.ini ('look = ...'); PS2_LOOK=0..5 or a look word overrides it for a run and is not written.
+ int g_look = keymap::kDefaultLook;
+ bool g_look_forced = false;
+-// Output upscaling pass (bits 3..4 of video_options): 0 off, 1 auto, 2 spatial (Lanczos + RCAS), 3 sharp (cubic).
++// Output upscaling pass (bits 3..4 of video_options): 0 off, 1 auto, 2 spatial (edge-directed, as in FSR 1), 3 sharp (cubic).
  int g_upscaler = keymap::kDefaultUpscaler;
  bool g_upscaler_forced = false;
 -constexpr int kOverscanCount = 5;  // 0=off, 1=3%, 2=5%, 3=7%, 4=10%
@@ -1126,6 +1146,109 @@ index a194b9f..9227587 100644
  bool present_frame();
  void init_graphics();
  void start_render_thread();
+diff --git a/runtime/src/gs/gpu/blit.wgsl b/runtime/src/gs/gpu/blit.wgsl
+index 488142f..08c22f9 100644
+--- a/runtime/src/gs/gpu/blit.wgsl
++++ b/runtime/src/gs/gpu/blit.wgsl
+@@ -76,20 +76,24 @@ fn catmull_rom(f: f32) -> vec4<f32> {
+     return vec4<f32>(-0.5 * f3 + f2 - 0.5 * f, 1.5 * f3 - 2.5 * f2 + 1.0, -1.5 * f3 + 2.0 * f2 + 0.5 * f, 0.5 * f3 - 0.5 * f2);
+ }
+ 
+-// Lanczos2 (a windowed sinc) for the spatial output upscaler: sharper than a bilinear blend with less
+-// ringing than Catmull-Rom on hard 2D edges, then the same contrast-adaptive sharpening pass.
+-fn lanczos2(x: f32) -> f32 {
+-    let ax = abs(x);
+-    if (ax < 0.0001) { return 1.0; }
+-    if (ax >= 2.0) { return 0.0; }
+-    let px = 3.14159265358979 * ax;
+-    return (sin(px) / px) * (sin(px * 0.5) / (px * 0.5));
++// The spatial output upscaler: the edge-directed kernel of AMD FidelityFX Super Resolution 1 (EASU, MIT licence, see
++// THIRD_PARTY.md of the port). It finds which way the edge at this position runs from the brightness around the four nearest
++// pixels, and reads along it: a slanted edge becomes a line instead of stairs. One of those four pixels, with its neighbours
++// up, left, right and down and its bilinear weight: adds its direction (xy) and how much of an edge it is (z).
++fn edge_direction(up: f32, left: f32, mid: f32, right: f32, down: f32, weight: f32) -> vec3<f32> {
++    let d = vec2<f32>(right - left, down - up);
++    let steepest = vec2<f32>(max(abs(right - mid), abs(mid - left)), max(abs(down - mid), abs(mid - up)));
++    let edge = clamp(abs(d) / max(steepest, vec2<f32>(0.0001)), vec2<f32>(0.0), vec2<f32>(1.0));
++    return vec3<f32>(d, dot(edge, edge)) * weight;
+ }
+ 
+-fn lanczos2_weights(f: f32) -> vec4<f32> {
+-    let w = vec4<f32>(lanczos2(1.0 + f), lanczos2(f), lanczos2(1.0 - f), lanczos2(2.0 - f));
+-    let sum = w.x + w.y + w.z + w.w;
+-    return w * (1.0 / max(sum, 0.0001));
++// The weight of the source pixel at `offset`: a Lanczos2-like curve (a polynomial, without sine) in a frame turned to the edge.
++fn edge_weight(offset: vec2<f32>, dir: vec2<f32>, stretch: vec2<f32>, lobe: f32, reach: f32) -> f32 {
++    let v = vec2<f32>(dot(offset, dir), dot(offset, vec2<f32>(-dir.y, dir.x))) * stretch;
++    let d2 = min(dot(v, v), reach);
++    let window = lobe * d2 - 1.0;
++    let base = 0.4 * d2 - 1.0;
++    return (1.5625 * base * base - 0.5625) * window * window;
+ }
+ 
+ // Bilinear weights over the four source columns (or rows) -1, 0, 1, 2 around the pixel at floor(p), for a position u (in pixels
+@@ -172,15 +176,49 @@ fn sharp_scene(uv: vec2<f32>, edges: bool, spatial: bool) -> vec3<f32> {
+     }
+     // one screen pixel in source pixels (at most one source pixel, so the neighbours stay inside the 4x4 block)
+     let d = clamp(size / vec2<f32>(f32(blit.out_width), f32(blit.out_height)), vec2<f32>(0.0), vec2<f32>(0.99));
+-    let cx = select(catmull_rom(f.x), lanczos2_weights(f.x), spatial);
+-    let cy = select(catmull_rom(f.y), lanczos2_weights(f.y), spatial);
++    let cx = catmull_rom(f.x);
++    let cy = catmull_rom(f.y);
+     let lx = linear_weights(f.x);
+     let ly = linear_weights(f.y);
+     let wxm = linear_weights(f.x - d.x);
+     let wxp = linear_weights(f.x + d.x);
+     let wyn = linear_weights(f.y - d.y);
+     let wys = linear_weights(f.y + d.y);
+-    let c = row4(t00, t01, t02, t03, cx) * cy.x + row4(t10, t11, t12, t13, cx) * cy.y + row4(t20, t21, t22, t23, cx) * cy.z + row4(t30, t31, t32, t33, cx) * cy.w;
++    var c = row4(t00, t01, t02, t03, cx) * cy.x + row4(t10, t11, t12, t13, cx) * cy.y + row4(t20, t21, t22, t23, cx) * cy.z + row4(t30, t31, t32, t33, cx) * cy.w;
++    if (spatial) {
++        let l01 = luma(t01); let l02 = luma(t02);
++        let l10 = luma(t10); let l11 = luma(t11); let l12 = luma(t12); let l13 = luma(t13);
++        let l20 = luma(t20); let l21 = luma(t21); let l22 = luma(t22); let l23 = luma(t23);
++        let l31 = luma(t31); let l32 = luma(t32);
++        let g = 1.0 - f;
++        let edge = edge_direction(l01, l10, l11, l12, l21, g.x * g.y) + edge_direction(l02, l11, l12, l13, l22, f.x * g.y) +
++                   edge_direction(l11, l20, l21, l22, l31, g.x * f.y) + edge_direction(l12, l21, l22, l23, l32, f.x * f.y);
++        let size2 = dot(edge.xy, edge.xy);
++        var dir = vec2<f32>(1.0, 0.0);
++        if (size2 > 1.0 / 32768.0) { dir = edge.xy / sqrt(size2); }
++        let amount = edge.z * edge.z * 0.25;
++        let stretch = vec2<f32>(1.0 + (1.0 / max(abs(dir.x), abs(dir.y)) - 1.0) * amount, 1.0 - 0.5 * amount);
++        let lobe = 0.5 - 0.29 * amount;
++        let reach = 1.0 / lobe;
++        // the 4x4 block without its corners
++        let w01 = edge_weight(vec2<f32>(0.0, -1.0) - f, dir, stretch, lobe, reach);
++        let w02 = edge_weight(vec2<f32>(1.0, -1.0) - f, dir, stretch, lobe, reach);
++        let w10 = edge_weight(vec2<f32>(-1.0, 0.0) - f, dir, stretch, lobe, reach);
++        let w11 = edge_weight(vec2<f32>(0.0, 0.0) - f, dir, stretch, lobe, reach);
++        let w12 = edge_weight(vec2<f32>(1.0, 0.0) - f, dir, stretch, lobe, reach);
++        let w13 = edge_weight(vec2<f32>(2.0, 0.0) - f, dir, stretch, lobe, reach);
++        let w20 = edge_weight(vec2<f32>(-1.0, 1.0) - f, dir, stretch, lobe, reach);
++        let w21 = edge_weight(vec2<f32>(0.0, 1.0) - f, dir, stretch, lobe, reach);
++        let w22 = edge_weight(vec2<f32>(1.0, 1.0) - f, dir, stretch, lobe, reach);
++        let w23 = edge_weight(vec2<f32>(2.0, 1.0) - f, dir, stretch, lobe, reach);
++        let w31 = edge_weight(vec2<f32>(0.0, 2.0) - f, dir, stretch, lobe, reach);
++        let w32 = edge_weight(vec2<f32>(1.0, 2.0) - f, dir, stretch, lobe, reach);
++        let sum = t01 * w01 + t02 * w02 + t10 * w10 + t11 * w11 + t12 * w12 + t13 * w13 +
++                  t20 * w20 + t21 * w21 + t22 * w22 + t23 * w23 + t31 * w31 + t32 * w32;
++        let weights = w01 + w02 + w10 + w11 + w12 + w13 + w20 + w21 + w22 + w23 + w31 + w32;
++        // never brighter or darker than the four nearest pixels, so no halos
++        c = clamp(sum / weights, min(min(t11, t12), min(t21, t22)), max(max(t11, t12), max(t21, t22)));
++    }
+     // Share the four horizontal linear blends between the north and south neighbours (identical arithmetic, half the row4s).
+     let r0_lx = row4(t00, t01, t02, t03, lx);
+     let r1_lx = row4(t10, t11, t12, t13, lx);
+@@ -343,7 +381,7 @@ fn fs(in: VertexOut) -> @location(0) vec4<f32> {
+         return vec4<f32>(clamp(reduced_scene(uv), vec3<f32>(0.0), vec3<f32>(1.0)), 1.0);
+     }
+     // Output upscaler (bits 3..4): 0 off (look decides), 1 auto (spatial when enlarging with the sharp look),
+-    // 2 spatial (Lanczos2 + adaptive sharpen / RCAS-style), 3 sharp (Catmull-Rom cubic + adaptive sharpen).
++    // 2 spatial (edge-directed, as in FSR 1, + adaptive sharpen), 3 sharp (Catmull-Rom cubic + adaptive sharpen).
+     let upscaler = (blit.options >> 3u) & 3u;
+     let enlarging = blit.width < blit.out_width || blit.height < blit.out_height;
+     let edges = (blit.options & 1u) != 0u;
 diff --git a/runtime/src/gs/gpu/gpu.cpp b/runtime/src/gs/gpu/gpu.cpp
 index 0b8c117..1e5d733 100644
 --- a/runtime/src/gs/gpu/gpu.cpp
