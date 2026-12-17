@@ -148,5 +148,6 @@ What is left needs the owner or a person:
 1. `bouncer-c3t`: the playtest (`docs/PLAYTEST.md`), with sound, feel, a real pad, and clicking through `Play.cmd` and the launcher.
 2. `bouncer-boq`: 4x at 19 fps. Either the owner says 3x and 4x may stay offered below 60 fps, or the toolkit's rasteriser has to draw the game's
    full-screen blur and glow passes at 2x (`PERF_BASELINE.md`, "Where fixed 4x spends its time"): a project of its own.
-3. `bouncer-dd3`: rewriting the history, the owner's word. `bouncer-oyc`: needs a PS2 or PCSX2 to compare with.
+3. `bouncer-dd3`: the history is rewritten and pushed (2026-12-16), but GitHub still serves the old commits by id: the owner asks GitHub Support, or
+   creates the repository again. `bouncer-oyc`: needs a PS2 or PCSX2 to compare with.
 Without a person: pictures of the upscaler at 720p, 1080p and 4K (G6), a heavier scene at 60 fps (G1), setup progress in the launcher (G3).
