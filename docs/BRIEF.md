@@ -156,11 +156,15 @@ handoff; keep it under two pages. Open work is in beads (`bd ready`), not here.
 
 ## Next step
 
-Native 16:9 (`bouncer-7sw`) is done and closed; evidence with dates in `WIDESCREEN.md`. Nothing is left that a session can do without the owner or a person.
+Native 16:9 (`bouncer-7sw`) is done and closed; evidence with dates in `WIDESCREEN.md`. Next: `bouncer-66v`, sharper textures built into the game (owner's choice, 2026-12-17).
 What is not pushed yet: `git log origin/main..HEAD`. Ask before the next push.
 Sharper textures (tried 2026-12-17, `work/tex_try.py`, pictures `work/tex/ab.png`): the toolkit can write the textures out (`PS2_TEX_DUMP`) and load 2x, 4x or 8x PNGs in their place
 (`PS2_TEX_OVERRIDES`, its README). First brawl, 76 textures at 4x (Lanczos and sharpening): visibly sharper at a resolution of 2x and 60.34 fps against 60.33 without; one pause of
-0.5 s when all 76 load at once. The limit is 28M texels at a time. Open: how players get them (proposal: the game sharpens each texture itself when it is loaded, no files).
+0.5 s when all 76 load at once. The limit is 28M texels at a time. Owner chose 2026-12-17: built into the game, not an AI pack. Plan: the runtime makes the 4x copy itself when a texture is uploaded (near the override path in
+`gpu.cpp`, about line 1450; no files, nothing from the disc written out), with less sharpening than the trial (the concrete wall went grainy); a Textures row Original/Sharp
+on the Graphics page (`src/pcsettings/menu.cpp`), in `keys.ini` (keymap, port_settings) and in `hub/launcher.cpp`, default Original until measured; spread the work over
+frames so there is no 0.5 s pause. Clock Tower's xBR filter is PolyForm Noncommercial: do not copy it. Check: rtbench in the four fights, a devtest check that the row
+writes keys.ini, pictures in motion for shimmer.
 Waiting for the owner or a person:
 1. `bouncer-c3t`: the playtest (`docs/PLAYTEST.md`), by the owner, with 16:9 and switching the aspect ratio, sound, feel, a real pad, and clicking through `Play.cmd` and the launcher.
 2. `bouncer-oyc` (deferred): needs a PS2 or PCSX2 to compare with.
