@@ -13,7 +13,7 @@
                                        pictures of every output upscaler at 720p to 4K, 3440x1440 and 16:9, in the title, a menu and a fight
   python tools/devtest.py setup [<disc>]
                                        a first build from a clean clone in the temp folder, through Play.cmd and the launcher (minutes; downloads)
-  python tools/devtest.py launcher     the launcher's Aspect ratio row alone (part of check); pictures in shots/launcher_*.png
+  python tools/devtest.py launcher     the launcher's Aspect ratio and Textures rows alone (part of check); pictures in shots/launcher_*.png
   python tools/devtest.py switch [<minutes>]
                                        changes the aspect ratio until the game crashes or the time (10) is over
   python tools/devtest.py window       a visible window for a person: starts in the Options screen, with its own card and keys.ini,
@@ -62,17 +62,17 @@ SCENES = {
 }
 DEFAULTS = {"fullscreen": "off", "window_height": "720", "aspect": "0", "vsync": "2", "overscan": "0", "scale": "auto", "upscaler": "auto", "look": "sharp_edges", "sharp_2d": "sharp",
             "show_fps": "0", "graphics_api": "0", "volume": "100", "mute_in_background": "0", "rumble": "100", "stick_deadzone": "0",
-            "mouse_stick": "off", "mouse_speed": "1", "mouse_invert": "off"}
+            "mouse_stick": "off", "mouse_speed": "1", "mouse_invert": "off", "textures": "0"}
 TO_MENU = "down down cross"  # from the Options screen to the top page of PC SETTINGS
 # one step on every row, from that page; Full Screen comes last on its page, because it greys out Window Size
 CHANGE_ALL = ("cross down right down right down right down right up up up up right triangle "
-              "down cross right down right down right down right triangle "
+              "down cross right down right down right down right down right triangle "
               "down cross right down right triangle "
               "down cross left down right triangle "
               "down cross left down right down right down right down right triangle")
 CHANGED = {"fullscreen": "on", "window_height": "480", "aspect": "1", "vsync": "0", "overscan": "3", "scale": "1", "upscaler": "spatial", "look": "crisp", "sharp_2d": "sharpest",
            "show_fps": "1", "graphics_api": "1", "volume": "95", "mute_in_background": "1", "rumble": "90", "stick_deadzone": "5",
-           "mouse_stick": "left", "mouse_speed": "1.1", "mouse_invert": "x"}
+           "mouse_stick": "left", "mouse_speed": "1.1", "mouse_invert": "x", "textures": "1"}
 
 
 def timed(words, at=10):
@@ -513,13 +513,24 @@ def check():
     print(f"     16:9 against 4:3: middle of the scene {middle:.1f} (stretched it would be {stretched:.1f}), faces of the HUD {left:.1f} and {right:.1f}, Display page {menu:.1f}")
     expect("at 16:9 the scene shows more at both sides, and the HUD and the menu keep their shape", [middle < stretched / 2, left < 8, right < 8, menu < 4], [True] * 4)
     expect("a movie stays 4:3", "the picture is 16:9" in run("aspect_movie", 120, [], keys=keys, scene="movie"), False)
+
+    # Sharp textures (used from the start): the runtime makes its copies in a fight and draws them, and leaves a movie's pictures alone
+    looks = {}
+    for textures in (0, 1):
+        keys.write_text(f"scale = 2\ntextures = {textures}\n", encoding="utf-8")
+        looks[textures] = pictures(f"textures_{textures}", [400], [], "fight", keys=keys)[0]
+    made = re.findall(r"sharp textures: (\d+) made", (WORK / "textures_1.log").read_text(encoding="utf-8", errors="replace"))
+    changed = sum(ImageStat.Stat(ImageChops.difference(looks[0], looks[1])).mean) / 3
+    movie = re.findall(r"sharp textures: (\d+) made", run("textures_movie", 600, [], keys=keys, scene="movie"))
+    print(f"     Sharp textures: {made[-1] if made else 0} copies in the fight, the picture {changed:.2f} of 255 from Original; {movie[-1] if movie else 0} in 10 s of a movie")
+    expect("Sharp textures are made in a fight and change its picture, and none for a movie", [len(made) > 0 and int(made[-1]) > 50, changed > 0.3, movie], [True, True, []])
     keys.write_text("scale = 2\naspect = 1\n", encoding="utf-8")
     with Window("wide_options", keys) as w:
         flat = w.picture("wide_options")
         expect("and so does a screen without a scene", [flat.size, bars(flat)], [(1280, 720), 0])
     with Window("wide_fight", keys, "fight") as w:
         expect("a fight fills the 16:9 window", bars(w.picture("wide_fight")) > 20, True)
-        w.press("esc", then=1)
+        w.press("esc", then=2)  # 1 s was too short while another program kept the graphics card busy (2026-12-17)
         w.click(320, 272, then=0.8)  # the tile
         w.click(300, 80 + 36 * 2 + 16, then=0.8)  # Performance
         w.click(450, 96)
@@ -565,7 +576,7 @@ def check():
         clicked = skills("select_click")
         expect("and in the story's character selection", [difference(before, x) > 50 for x in (shown, hidden, clicked)], [True, False, True])
 
-    expect("the launcher's Aspect ratio row writes keys.ini, with a key and with the mouse", launcher(), True)
+    expect("the launcher's Aspect ratio and Textures rows write keys.ini, with a key and with the mouse", launcher(), True)
     expect("the player's card and keys.ini are untouched", [p.read_bytes() for p in mine] == players, True)
 
     line = f"{time.strftime('%Y-%m-%d %H:%M')} check {sum(results)}/{len(results)}"
@@ -732,7 +743,7 @@ def switch(minutes="10"):
 
 
 def launcher():
-    """The launcher's "Aspect ratio" row, on the hidden desktop. A copy in a folder of its own: it reads and writes the keys.ini beside itself."""
+    """The launcher's "Aspect ratio" and "Textures" rows, on the hidden desktop. A copy in a folder of its own: it reads and writes the keys.ini beside itself."""
     folder = WORK / "launcher"
     shutil.rmtree(folder, ignore_errors=True)
     keys = folder / "ps2-native-recomp/games/bouncer/keys.ini"
@@ -754,7 +765,7 @@ def launcher():
     def look(name):
         w, h, data = hidden_desktop.picture(hwnd)
         Image.frombuffer("RGB", (w, h), data, "raw", "BGRX", 0, 1).save(SHOTS / f"launcher_{name}.png")
-        seen.append(saved(keys, ["aspect", "volume"]))
+        seen.append(saved(keys, ["aspect", "volume", "textures"]))
 
     SHOTS.mkdir(parents=True, exist_ok=True)
     press("down", "enter", "down")  # Settings, then the second row
@@ -765,9 +776,16 @@ def launcher():
     hidden_desktop.mouse(hwnd, 0, False, 780, 265)
     time.sleep(0.2)
     look("clicked")
+    press("down", "down", "enter")  # Textures, two rows down
+    look("sharp")
+    hidden_desktop.mouse(hwnd, 0, True, 780, 369)
+    hidden_desktop.mouse(hwnd, 0, False, 780, 369)
+    time.sleep(0.2)
+    look("original")
     hidden_desktop.u32.PostMessageW(hwnd, 0x10, 0, 0)
     process.wait(10)
-    return [line["aspect"] for line in seen] == ["0", "1", "0"] and all(line["volume"] == "70" for line in seen)
+    return ([line["aspect"] for line in seen] == ["0", "1", "0", "0", "0"] and [line["textures"] for line in seen][2:] == ["0", "1", "0"]
+            and all(line["volume"] == "70" for line in seen))
 
 
 def build():
@@ -797,7 +815,7 @@ def window():
 
 
 if __name__ == "__main__":
-    commands = {"build": build, "check": check, "shot": shot, "upscalers": upscalers, "setup": setup, "switch": switch, "launcher": lambda: 0 if launcher() else "devtest: the Aspect ratio row does not write keys.ini", "window": window}
+    commands = {"build": build, "check": check, "shot": shot, "upscalers": upscalers, "setup": setup, "switch": switch, "launcher": lambda: 0 if launcher() else "devtest: the Aspect ratio or Textures row does not write keys.ini", "window": window}
     if len(sys.argv) < 2 or sys.argv[1] not in commands or (sys.argv[1] == "shot" and len(sys.argv) < 4):
         sys.exit(__doc__)
     WORK.mkdir(parents=True, exist_ok=True)

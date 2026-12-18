@@ -49,10 +49,10 @@ index 0000000..a4056a7
 +    }
 +};
 diff --git a/host/keymap.cpp b/host/keymap.cpp
-index 18dc6eb..f0d2bc8 100644
+index 18dc6eb..4b337ff 100644
 --- a/host/keymap.cpp
 +++ b/host/keymap.cpp
-@@ -194,12 +194,62 @@ const char *sharp_2d_word(int sharp) {
+@@ -194,12 +194,63 @@ const char *sharp_2d_word(int sharp) {
  
  std::string with_sharp_2d(const std::string &file_text, int sharp) { return with_line(file_text, "sharp2d", std::string("sharp_2d = ") + sharp_2d_word(sharp)); }
  
@@ -74,6 +74,7 @@ index 18dc6eb..f0d2bc8 100644
 +    {"rumble", 0, 100, 100, "How strongly the controller shakes, in percent of what the game asks for."},
 +    {"stick_deadzone", 0, 50, 0, "How far (percent) a controller's stick must move before the game sees it: raise it when a stick drifts."},
 +    {"aspect", 0, 1, 0, "0 the game's own 4:3, 1 native 16:9: more of the scene at both sides. Movies, and screens without a scene, stay 4:3."},
++    {"textures", 0, 1, 0, "0 the game's own textures, 1 sharp: each texture gets a sharpened copy of 4 times its size, made as it loads. Used when the game starts. PS2_TEX_SHARP wins over this line."},
 +};
 +
 +std::string with_option(const std::string &file_text, int option, int value) {
@@ -115,7 +116,7 @@ index 18dc6eb..f0d2bc8 100644
      const auto set = [&](Action a, std::vector<int> inputs) { c.inputs[a] = std::move(inputs); };
      set(DpadUp, {SDL_SCANCODE_UP}), set(DpadDown, {SDL_SCANCODE_DOWN}), set(DpadLeft, {SDL_SCANCODE_LEFT}), set(DpadRight, {SDL_SCANCODE_RIGHT});
      set(LeftUp, {SDL_SCANCODE_W}), set(LeftDown, {SDL_SCANCODE_S}), set(LeftLeft, {SDL_SCANCODE_A}), set(LeftRight, {SDL_SCANCODE_D});
-@@ -312,8 +362,34 @@ void parse(const std::string &text, Config &config, std::vector<std::string> &pr
+@@ -312,8 +363,34 @@ void parse(const std::string &text, Config &config, std::vector<std::string> &pr
          if (name == "scale") {
              const std::string v = squash(value);
              if (v == "auto" || v == "0") config.scale = 0;
@@ -152,7 +153,7 @@ index 18dc6eb..f0d2bc8 100644
              continue;
          }
          if (name == "sharp2d") {
-@@ -337,6 +413,15 @@ void parse(const std::string &text, Config &config, std::vector<std::string> &pr
+@@ -337,6 +414,15 @@ void parse(const std::string &text, Config &config, std::vector<std::string> &pr
              else config.mouse_speed = v;
              continue;
          }
@@ -168,7 +169,7 @@ index 18dc6eb..f0d2bc8 100644
          auto it = actions.find(name_with_underscore);
          if (it == actions.end()) it = actions.find(name);
          if (it == actions.end()) {
-@@ -403,6 +488,10 @@ std::string default_file_text() {
+@@ -403,6 +489,10 @@ std::string default_file_text() {
          if (kInfo[a].comment[0]) t += std::string(a ? "\n" : "") + "# " + kInfo[a].comment + "\n";
          t += std::string(kInfo[a].name) + std::string(12 - std::min<std::size_t>(11, std::strlen(kInfo[a].name)), ' ') + "= " + list(c, a) + "\n";
      }
@@ -179,7 +180,7 @@ index 18dc6eb..f0d2bc8 100644
      t +=
          "\n# The mouse can also push a stick (off, left or right). Off: the mouse only clicks. On: the pointer is locked in the window\n"
          "# and moving the mouse pushes that stick; mouse_speed is how far (1 is a good start). mouse_invert turns a direction\n"
-@@ -421,13 +510,17 @@ std::string default_file_text() {
+@@ -421,13 +511,17 @@ std::string default_file_text() {
          "#   soft_edges    soft, and the jagged stairs along edges are smoothed\n"
          "look = " + std::string(look_word(kDefaultLook)) + "\n"
          "\n# Output upscaling (separate from the inner resolution and from look): how the finished picture is enlarged to the window or\n"
@@ -201,7 +202,7 @@ index 18dc6eb..f0d2bc8 100644
          "# scale = auto\n"
          "\n# Text, icons and menus drawn at the console's own size, when the inner resolution is above 1: soft (plain bilinear, as\n"
          "# before), sharp (the default: each texel keeps its colour, its edges stay smooth) or sharpest. Used when the game starts;\n"
-@@ -438,6 +531,7 @@ std::string default_file_text() {
+@@ -438,6 +532,7 @@ std::string default_file_text() {
          "# itself. Used when the game starts. PS2_PACE, when it is set, wins over this line. When the log's last [pace] line says the game\n"
          "# copies its pictures into one buffer, write 'copy' after the number (pace = 30 copy).\n"
          "# pace = 30\n";
@@ -209,7 +210,7 @@ index 18dc6eb..f0d2bc8 100644
      return t;
  }
  
-@@ -538,12 +632,27 @@ bool assign_input(Config &config, int action, int input, std::vector<int> &chang
+@@ -538,12 +633,27 @@ bool assign_input(Config &config, int action, int input, std::vector<int> &chang
      return true;
  }
  
@@ -239,7 +240,7 @@ index 18dc6eb..f0d2bc8 100644
      }
  }
 diff --git a/host/keymap.hpp b/host/keymap.hpp
-index 68531d6..35cd930 100644
+index 68531d6..9f315dc 100644
 --- a/host/keymap.hpp
 +++ b/host/keymap.hpp
 @@ -27,16 +27,34 @@ enum Action {
@@ -252,7 +253,7 @@ index 68531d6..35cd930 100644
 +int pad_input(const std::string &);  // SDL's name of a button or trigger ("a", "leftshoulder", "lefttrigger") as a number, else -1
 +
 +// More settings of the window, each a whole number on a line of its own in keys.ini (a port's own menu changes them: port_settings.hpp)
-+enum Option { WindowHeight, VSync, GraphicsApi, ShowFps, Volume, MuteInBackground, Rumble, StickDeadzone, Aspect, OptionCount };
++enum Option { WindowHeight, VSync, GraphicsApi, ShowFps, Volume, MuteInBackground, Rumble, StickDeadzone, Aspect, Textures, OptionCount };
 +struct OptionInfo {
 +    const char *name;
 +    int low, high, standard;
@@ -313,10 +314,10 @@ index 68531d6..35cd930 100644
  Config defaults();
 diff --git a/host/port_settings.hpp b/host/port_settings.hpp
 new file mode 100644
-index 0000000..cc3f100
+index 0000000..d9672e6
 --- /dev/null
 +++ b/host/port_settings.hpp
-@@ -0,0 +1,71 @@
+@@ -0,0 +1,72 @@
 +#pragma once
 +
 +#include "keymap.hpp"
@@ -344,6 +345,7 @@ index 0000000..cc3f100
 +    kMouseSpeed,        // percent
 +    kMouseInvert,       // 0 none, 1 left-right, 2 up-down, 3 both
 +    kAspect,            // 0 4:3, 1 16:9
++    kTextures,          // 0 the game's own, 1 sharp (used when the game starts)
 +    kCount
 +};
 +constexpr int kWindowHeights[] = {480, 720, 960, 1080, 1200, 1440, 2160};
@@ -420,7 +422,7 @@ index 050d756..eda46e1 100644
          const long s = std::clamp(std::lround(v * scale), -32768L, 32767L);
          return static_cast<std::uint8_t>((s + 32768) >> 8);
 diff --git a/host/window.cpp b/host/window.cpp
-index 93c4204..e9d60f2 100644
+index 93c4204..d2f38c2 100644
 --- a/host/window.cpp
 +++ b/host/window.cpp
 @@ -46,7 +46,9 @@
@@ -567,7 +569,7 @@ index 93c4204..e9d60f2 100644
  }
  
 +std::atomic<int> g_volume{100};  // percent, what the sound device plays now
-+int g_started_api = 0;           // the graphics_api of this run
++int g_started_api = 0, g_started_textures = 0;           // the graphics_api of this run
 +
 +// the options that are not read where they are used
 +bool g_stretch = false;  // --widescreen: every picture is stretched to 16:9
@@ -672,7 +674,7 @@ index 93c4204..e9d60f2 100644
 +    PortSettings() {
 +        publish();  // (without a window nothing else does)
 +        const keymap::Config c = keymap::defaults();
-+        const int standard[port_settings::kCount] = {0, 0, c.upscaler, keymap::kDefaultLook, 0, 2, c.options[keymap::VSync], 1, 0, 0, 100, 0, 100, c.options[keymap::StickDeadzone], 0, 100, 0, 0};
++        const int standard[port_settings::kCount] = {0, 0, c.upscaler, keymap::kDefaultLook, 0, 2, c.options[keymap::VSync], 1, 0, 0, 100, 0, 100, c.options[keymap::StickDeadzone], 0, 100, 0, 0, 0};
 +        for (int i = 0; i < port_settings::kCount; ++i) value[i] = standard[i], wanted[i] = -1;
 +    }
 +} g_port;
@@ -871,7 +873,7 @@ index 93c4204..e9d60f2 100644
          g_key_note = changed.empty() ? "These are the default keys already." : "The default keys are back.";
          std::fprintf(stderr, "[menu] the default keys are back (%zu button%s changed)\n", changed.size(), changed.size() == 1 ? "" : "s");
          break;
-@@ -1182,6 +1330,164 @@ void menu_command(quickmenu::Command c, int step) {
+@@ -1182,6 +1330,165 @@ void menu_command(quickmenu::Command c, int step) {
      menu_paint();
  }
  
@@ -886,6 +888,7 @@ index 93c4204..e9d60f2 100644
 +    case port_settings::kRumble: return keymap::Rumble;
 +    case port_settings::kStickDeadzone: return keymap::StickDeadzone;
 +    case port_settings::kAspect: return keymap::Aspect;
++    case port_settings::kTextures: return keymap::Textures;
 +    default: return -1;
 +    }
 +}
@@ -1036,7 +1039,7 @@ index 93c4204..e9d60f2 100644
  bool is_help_key(SDL_Scancode k) {
      const std::vector<int> &keys = g_keys.inputs[keymap::Help];
      return std::find(keys.begin(), keys.end(), static_cast<int>(k)) != keys.end();
-@@ -1201,9 +1507,71 @@ bool menu_pointer_select() {
+@@ -1201,9 +1508,71 @@ bool menu_pointer_select() {
      return g_menu.select_at(x * pw / std::max(ww, 1), y * ph / std::max(wh, 1));
  }
  
@@ -1108,7 +1111,7 @@ index 93c4204..e9d60f2 100644
      if (!g_menu.is_open()) {
          if (e.type == SDL_KEYDOWN && !e.key.repeat && is_menu_key(e.key.keysym.scancode)) {
              open_menu((std::string("key ") + SDL_GetScancodeName(e.key.keysym.scancode)).c_str());
-@@ -1318,6 +1686,7 @@ void show_notice() {
+@@ -1318,6 +1687,7 @@ void show_notice() {
              g_note_wanted = false;
              if (!g_menu.is_open()) {
                  g_note_text = n.text;
@@ -1116,7 +1119,7 @@ index 93c4204..e9d60f2 100644
                  g_note_until = SDL_GetTicks() + 2500;
                  menu_paint(false);
              }
-@@ -1372,7 +1741,7 @@ void poll() {
+@@ -1372,7 +1742,7 @@ void poll() {
              ps2::halt("window closed");
              close_menu("the window was closed");  // a game that waits for the menu must go on to see the halt
          }
@@ -1125,7 +1128,7 @@ index 93c4204..e9d60f2 100644
          if (e.type == SDL_KEYDOWN && e.key.keysym.scancode == SDL_SCANCODE_F11 && !e.key.repeat) toggle_fullscreen();
          // F1 the quick menu (menu_event), F5 quick save, F8 quick load, F9 "something is wrong here" (the game's own buttons: keys.ini,
          // host/keymap.cpp); a help key of the player's own shows the key card at once
-@@ -1397,6 +1766,7 @@ void poll() {
+@@ -1397,6 +1767,7 @@ void poll() {
                  reload_keys_if_changed();
              }
              apply_mouse_mode();
@@ -1133,7 +1136,7 @@ index 93c4204..e9d60f2 100644
          }
          if (e.type == SDL_MOUSEMOTION && g_keys.mouse_stick) {
              g_mouse_sum_x += e.motion.xrel;
-@@ -1412,17 +1782,21 @@ void poll() {
+@@ -1412,17 +1783,21 @@ void poll() {
              std::fprintf(stderr, "[pad] %s is not used: SDL knows no button layout for it (docs/sound-pad.md: gamecontrollerdb.txt)\n",
                           or_unknown(SDL_JoystickNameForIndex(e.jdevice.which)));
      }
@@ -1156,7 +1159,7 @@ index 93c4204..e9d60f2 100644
          if (g_texture) SDL_DestroyTexture(g_texture);
          g_texture = SDL_CreateTexture(g_renderer, SDL_PIXELFORMAT_ABGR8888, SDL_TEXTUREACCESS_STREAMING, static_cast<int>(w), static_cast<int>(h));
          SDL_RenderSetLogicalSize(g_renderer, static_cast<int>(w), static_cast<int>(w) * (ps2::g_options.widescreen ? 9 : 3) / (ps2::g_options.widescreen ? 16 : 4));
-@@ -1605,6 +1979,12 @@ void show_speed() {
+@@ -1605,6 +1980,12 @@ void show_speed() {
                    (cpu - cpu_start) / seconds * 100.0, (gpu - gpu_start) / (seconds * 10.0), resident_mb(), queued, stretched);
      g_speed_title = title;
      refresh_title();
@@ -1169,7 +1172,7 @@ index 93c4204..e9d60f2 100644
      start = now;
      frames = 0;
      cpu_start = cpu;
-@@ -1672,47 +2052,35 @@ FrameLog &frame_log() {  // made on first use, so switches.txt can set PS2_FRAME
+@@ -1672,47 +2053,35 @@ FrameLog &frame_log() {  // made on first use, so switches.txt can set PS2_FRAME
      return log;
  }
  
@@ -1235,7 +1238,7 @@ index 93c4204..e9d60f2 100644
      show_speed();
      poll();
      present();
-@@ -1868,7 +2236,10 @@ void audio_callback(void *, Uint8 *stream, int length) {
+@@ -1868,7 +2237,10 @@ void audio_callback(void *, Uint8 *stream, int length) {
          ps2::crash::enter_thread(ps2::crash::Thread::Sound);
      }
      ps2::crash::test_poll(ps2::crash::Thread::Sound);
@@ -1247,7 +1250,7 @@ index 93c4204..e9d60f2 100644
  }
  
  void write_audio_dumps() {
-@@ -1927,6 +2298,67 @@ void finish_audio() {
+@@ -1927,6 +2299,67 @@ void finish_audio() {
  
  void poll_input() { poll(); }
  
@@ -1263,7 +1266,7 @@ index 93c4204..e9d60f2 100644
 +    return nullptr;
 +}
 +bool port_settings::restart_pending(Setting s) {
-+    return (s == kSharp2d && get(s) != g_sharp_now) || (s == kGraphicsApi && get(s) != g_started_api);
++    return (s == kSharp2d && get(s) != g_sharp_now) || (s == kGraphicsApi && get(s) != g_started_api) || (s == kTextures && get(s) != g_started_textures);
 +}
 +void port_settings::quit() { g_port.quit = true; }
 +std::string port_settings::keys(int action) {
@@ -1315,7 +1318,7 @@ index 93c4204..e9d60f2 100644
  // Between open_window and run_window the runner loads what earlier runs compiled (the live vector programs and translated code windows,
  // main.cpp). That can take long: on one player's PC a single library of the cache took 11 s to load (a virus scanner most likely) and the
  // window took no message for about a minute. Windows marks such a window "not responding" after 5 s and ends the program when it is clicked
-@@ -1975,11 +2407,12 @@ bool open_window(bool fullscreen) {
+@@ -1975,11 +2408,12 @@ bool open_window(bool fullscreen) {
          if (found >= 0) g_upscaler = found, g_upscaler_forced = true;
          else std::fprintf(stderr, "[video] PS2_UPSCALER=%s is not off, auto, spatial (fsr1) or sharp, ignored\n", word.c_str());
      }
@@ -1329,7 +1332,7 @@ index 93c4204..e9d60f2 100644
      // so setting it here is in time.
      const std::string env_scale = ps2::os::env("PS2_SCALE");
      g_scale_locked = !env_scale.empty();
-@@ -1990,7 +2423,7 @@ bool open_window(bool fullscreen) {
+@@ -1990,7 +2424,7 @@ bool open_window(bool fullscreen) {
          if (v == "auto" || v == "0") auto_scale = true;
      } else if (g_keys.scale == 0) {
          auto_scale = true;
@@ -1338,7 +1341,7 @@ index 93c4204..e9d60f2 100644
          ps2::os::set_env("PS2_SCALE", std::to_string(g_keys.scale));
          std::fprintf(stderr, "[video] resolution %dx from %s (scale = %d)\n", g_keys.scale, g_keys_path.c_str(), g_keys.scale);
      } else {
-@@ -2006,10 +2439,12 @@ bool open_window(bool fullscreen) {
+@@ -2006,10 +2440,15 @@ bool open_window(bool fullscreen) {
          std::fprintf(stderr, "[auto] resolution auto: starting at 2x, stepping down to 1x to hold 60 fps%s\n",
                       g_scale_locked ? " (PS2_SCALE sets it)" : "");
      } else {
@@ -1349,10 +1352,13 @@ index 93c4204..e9d60f2 100644
      }
 +    g_started_api = g_keys.options[keymap::GraphicsApi];
 +    if (g_started_api && ps2::os::env("PS2_GPU_BACKEND").empty()) ps2::os::set_env("PS2_GPU_BACKEND", g_started_api == 1 ? "dx12" : "vulkan");
++    // sharp textures the same way (gpu.cpp reads PS2_TEX_SHARP at its start)
++    if (ps2::os::env("PS2_TEX_SHARP").empty()) ps2::os::set_env("PS2_TEX_SHARP", std::to_string(g_keys.options[keymap::Textures]));
++    g_started_textures = ps2::os::env("PS2_TEX_SHARP") == "1";
      // The picture pace (ps2/pace.hpp): the 'pace' line of keys.ini, unless PS2_PACE is set. The runtime reads it at boot, after this.
      if (!g_keys.pace.empty() && ps2::os::env("PS2_PACE").empty()) {
          ps2::os::set_env("PS2_PACE", g_keys.pace);
-@@ -2020,13 +2455,17 @@ bool open_window(bool fullscreen) {
+@@ -2020,13 +2459,17 @@ bool open_window(bool fullscreen) {
      if (!g_sharp_locked && g_keys.sharp_2d >= 0) ps2::os::set_env("PS2_SHARP_2D", std::to_string(g_keys.sharp_2d));
      g_sharp_now = ps2::os::env("PS2_SHARP_2D").empty() ? 1 : std::clamp(std::atoi(ps2::os::env("PS2_SHARP_2D").c_str()), 0, 2);
      g_sharp_next = g_sharp_locked ? g_sharp_now : (g_keys.sharp_2d >= 0 ? g_keys.sharp_2d : g_sharp_now);
@@ -1372,7 +1378,7 @@ index 93c4204..e9d60f2 100644
      if (const std::string size = ps2::os::env("PS2_WINDOW_SIZE"); !size.empty()) {
          int w = 0, h = 0;
          char tail = 0;
-@@ -2236,6 +2675,7 @@ int run_window(const std::function<int()> &emulate) {
+@@ -2236,6 +2679,7 @@ int run_window(const std::function<int()> &emulate) {
      ps2::g_options.on_vblank = [] {
          auto_scale_frame();
          const auto t0 = WaitLog::Clock::now();
@@ -1506,10 +1512,239 @@ index 488142f..08c22f9 100644
      let enlarging = blit.width < blit.out_width || blit.height < blit.out_height;
      let edges = (blit.options & 1u) != 0u;
 diff --git a/runtime/src/gs/gpu/gpu.cpp b/runtime/src/gs/gpu/gpu.cpp
-index 0b8c117..1e5d733 100644
+index 0b8c117..eb5cca7 100644
 --- a/runtime/src/gs/gpu/gpu.cpp
 +++ b/runtime/src/gs/gpu/gpu.cpp
-@@ -6244,6 +6244,17 @@ const char *present_mode_name(WGPUPresentMode mode) {
+@@ -1495,6 +1495,7 @@ bool g_tex_dump_enabled = false;
+ std::string g_tex_dump_dir;
+ std::unordered_set<std::uint64_t> g_dumped_tex_keys;
+ std::vector<std::array<std::uint32_t, kClutEntries>> g_dump_clut;
++bool g_tex_sharp = false;  // PS2_TEX_SHARP=1: the runtime makes its own sharpened 4x copy of each texture drawn (sharp_tex)
+ 
+ // Canonical Huffman table construction (Huff::build, decode_huff) and RFC 1951 block
+ // decoding in inflate_rfc1951 are derived from Mark Adler's puff.c / puff.h
+@@ -2079,6 +2080,13 @@ void init_tex_overrides() {
+     g_tex_dump_enabled = false;
+     g_tex_dump_dir.clear();
+     g_dumped_tex_keys.clear();
++    g_tex_sharp = os::env("PS2_TEX_SHARP") == "1";
++    if (g_tex_sharp) {
++        g_tex_overrides_enabled = true;
++        g_state_vram_1x.assign(kMemorySize, 0);
++        g_dump_clut.assign(kClutSlots, {});
++        std::fprintf(stderr, "[gpu] sharp textures: each texture drawn gets a sharpened 4x copy\n");
++    }
+ 
+     const std::string dump_opt = os::env("PS2_TEX_DUMP");
+     if (!dump_opt.empty() && dump_opt != "0") {
+@@ -2607,18 +2615,196 @@ void dump_drawn_texture(const std::uint32_t *w, std::uint32_t base_w, std::uint3
+     }
+ }
+ 
++// Sharp textures: the runtime's own 4x copy of a texture, in place of a .png override. A worker thread makes it from the 1x texels
++// (Catmull-Rom for colour, linear for alpha so it never overshoots, then a light unsharp mask); finished copies are uploaded at the
++// end of a frame, a few at a time, so no frame waits for one. A texture is used only once it has stayed the same for kSharpSettle frames:
++// a movie's pictures change before that and stay 1x.
++constexpr std::uint32_t kSharpLargeTexels = 128u * 128u;  // larger textures get a 2x copy: 4x filled the room in the train fight (all made again)
++constexpr std::uint32_t kSharpMaxTexels = 512u * 256u;
++constexpr std::uint64_t kSharpSettle = 8;
++constexpr std::uint32_t kSharpUploadWords = 4u << 20;  // per frame
++constexpr float kSharpAmount = 0.5f;                   // the trial's .png pack had 1.2 at a wider radius: the concrete went grainy
++struct SharpJob {
++    std::uint64_t key = 0;
++    std::uint32_t w = 0, h = 0, shift = 2;  // the copy is 1 << shift times as wide and high
++    bool wrap_u = false, wrap_v = false;
++    std::vector<std::uint32_t> words;  // w x h texels in, (w x h) << 2 * shift out
++};
++std::unordered_map<std::uint64_t, std::uint32_t> g_sharp_dec;   // key -> its place in g_decoded | shift << 28; 0xFFFFFFFF while being made
++std::unordered_map<std::uint64_t, std::uint64_t> g_sharp_seen;  // key -> the frame it was first drawn
++struct SharpQueue {
++    std::mutex mutex;
++    std::condition_variable cv;
++    std::deque<SharpJob> todo, done;
++};
++SharpQueue &g_sharp = *new SharpQueue;  // never destroyed: the worker still waits on it when the program ends
++std::uint32_t g_sharp_made = 0, g_sharp_logged = 0;
++
++struct SharpTaps {
++    int at[4];
++    float cubic[4], linear[4];
++};
++std::vector<SharpTaps> sharp_taps(std::uint32_t n, std::uint32_t shift, bool wrap) {
++    std::vector<SharpTaps> taps(n << shift);
++    for (std::uint32_t x = 0; x < taps.size(); ++x) {
++        const float s = (static_cast<float>(x) + 0.5f) / static_cast<float>(1u << shift) - 0.5f, f = s - std::floor(s);
++        const int i0 = static_cast<int>(std::floor(s)) - 1, ni = static_cast<int>(n);
++        SharpTaps &t = taps[x];
++        for (int k = 0; k < 4; ++k) t.at[k] = wrap ? (((i0 + k) % ni) + ni) % ni : std::clamp(i0 + k, 0, ni - 1);
++        t.cubic[0] = ((-0.5f * f + 1.0f) * f - 0.5f) * f, t.cubic[1] = (1.5f * f - 2.5f) * f * f + 1.0f;
++        t.cubic[2] = ((-1.5f * f + 2.0f) * f + 0.5f) * f, t.cubic[3] = (0.5f * f - 0.5f) * f * f;
++        t.linear[0] = 0.0f, t.linear[1] = 1.0f - f, t.linear[2] = f, t.linear[3] = 0.0f;
++    }
++    return taps;
++}
++
++void sharp_upscale(SharpJob &job) {
++    const std::uint32_t w = job.w, h = job.h, ow = w << job.shift, oh = h << job.shift;
++    std::vector<std::uint32_t> &in = job.words;
++    // a transparent texel takes the colour of an opaque neighbour first, so no dark fringe bleeds in around a cut-out
++    std::vector<std::uint32_t> src = in;
++    for (std::uint32_t y = 0; y < h; ++y)
++        for (std::uint32_t x = 0; x < w; ++x) {
++            if (in[y * w + x] >> 24) continue;
++            const std::uint32_t near[4] = {in[y * w + (x ? x - 1 : x)], in[y * w + (x + 1 < w ? x + 1 : x)], in[(y ? y - 1 : y) * w + x], in[(y + 1 < h ? y + 1 : y) * w + x]};
++            for (std::uint32_t c : near)
++                if (c >> 24) {
++                    src[y * w + x] = c & 0x00FFFFFFu;
++                    break;
++                }
++        }
++    const auto tu = sharp_taps(w, job.shift, job.wrap_u), tv = sharp_taps(h, job.shift, job.wrap_v);
++    std::vector<float> across(static_cast<std::size_t>(ow) * h * 4), up(static_cast<std::size_t>(ow) * oh * 4);
++    for (std::uint32_t y = 0; y < h; ++y)
++        for (std::uint32_t x = 0; x < ow; ++x) {
++            float *o = &across[(static_cast<std::size_t>(y) * ow + x) * 4];
++            for (int k = 0; k < 4; ++k) {
++                const std::uint32_t c = src[y * w + tu[x].at[k]];
++                for (int ch = 0; ch < 4; ++ch) o[ch] += static_cast<float>((c >> (ch * 8)) & 255u) * (ch == 3 ? tu[x].linear[k] : tu[x].cubic[k]);
++            }
++        }
++    for (std::uint32_t y = 0; y < oh; ++y)
++        for (std::uint32_t x = 0; x < ow; ++x) {
++            float *o = &up[(static_cast<std::size_t>(y) * ow + x) * 4];
++            for (int k = 0; k < 4; ++k) {
++                const float *c = &across[(static_cast<std::size_t>(tv[y].at[k]) * ow + x) * 4];
++                for (int ch = 0; ch < 4; ++ch) o[ch] += c[ch] * (ch == 3 ? tv[y].linear[k] : tv[y].cubic[k]);
++            }
++        }
++    // unsharp mask on colour: a binomial blur of about half a texel (9 taps on a 4x copy, 5 on a 2x one), across then down
++    static const float kBlur4[9] = {1 / 256.0f, 8 / 256.0f, 28 / 256.0f, 56 / 256.0f, 70 / 256.0f, 56 / 256.0f, 28 / 256.0f, 8 / 256.0f, 1 / 256.0f};
++    static const float kBlur2[9] = {0, 0, 1 / 16.0f, 4 / 16.0f, 6 / 16.0f, 4 / 16.0f, 1 / 16.0f, 0, 0};
++    const float *kBlur = job.shift == 2 ? kBlur4 : kBlur2;
++    const auto at = [](int i, int n, bool wrap) { return wrap ? ((i % n) + n) % n : std::clamp(i, 0, n - 1); };
++    std::vector<float> blur_x(static_cast<std::size_t>(ow) * oh * 3), blur(static_cast<std::size_t>(ow) * oh * 3);
++    for (std::uint32_t y = 0; y < oh; ++y)
++        for (std::uint32_t x = 0; x < ow; ++x)
++            for (int k = 0; k < 9; ++k) {
++                const float *c = &up[(static_cast<std::size_t>(y) * ow + at(static_cast<int>(x) + k - 4, static_cast<int>(ow), job.wrap_u)) * 4];
++                for (int ch = 0; ch < 3; ++ch) blur_x[(static_cast<std::size_t>(y) * ow + x) * 3 + ch] += c[ch] * kBlur[k];
++            }
++    for (std::uint32_t y = 0; y < oh; ++y)
++        for (std::uint32_t x = 0; x < ow; ++x)
++            for (int k = 0; k < 9; ++k) {
++                const float *c = &blur_x[(static_cast<std::size_t>(at(static_cast<int>(y) + k - 4, static_cast<int>(oh), job.wrap_v)) * ow + x) * 3];
++                for (int ch = 0; ch < 3; ++ch) blur[(static_cast<std::size_t>(y) * ow + x) * 3 + ch] += c[ch] * kBlur[k];
++            }
++    std::vector<std::uint32_t> out(static_cast<std::size_t>(ow) * oh);
++    for (std::size_t i = 0; i < out.size(); ++i) {
++        std::uint32_t word = 0;
++        for (int ch = 0; ch < 4; ++ch) {
++            const float v = ch == 3 ? up[i * 4 + 3] : up[i * 4 + ch] + kSharpAmount * (up[i * 4 + ch] - blur[i * 3 + ch]);
++            word |= static_cast<std::uint32_t>(std::clamp(std::lround(v), 0L, 255L)) << (ch * 8);
++        }
++        out[i] = word;
++    }
++    job.words = std::move(out);
++}
++
++void sharp_worker() {
++    for (;;) {
++        SharpJob job;
++        {
++            std::unique_lock lock(g_sharp.mutex);
++            g_sharp.cv.wait(lock, [] { return !g_sharp.todo.empty(); });
++            job = std::move(g_sharp.todo.front());
++            g_sharp.todo.pop_front();
++        }
++        sharp_upscale(job);
++        const std::lock_guard lock(g_sharp.mutex);
++        g_sharp.done.push_back(std::move(job));
++    }
++}
++
++// Called during plan_decodes for a texture without a .png: its sharp copy once uploaded, else 0xFFFFFFFF (drawn 1x meanwhile).
++std::uint32_t sharp_tex(const std::uint32_t *w, std::uint64_t key, std::uint32_t base_w, std::uint32_t base_h) {
++    if (const auto it = g_sharp_dec.find(key); it != g_sharp_dec.end()) return it->second;
++    if (base_w * base_h > kSharpMaxTexels) return 0xFFFFFFFFu;
++    const std::uint64_t now = frame_count();
++    if (g_sharp_seen.size() >= 16384) g_sharp_seen.clear();
++    const auto seen = g_sharp_seen.try_emplace(key, now).first;
++    if (now - seen->second < kSharpSettle) return 0xFFFFFFFFu;
++    g_sharp_seen.erase(seen);
++    SharpJob job;
++    job.key = key, job.w = base_w, job.h = base_h, job.shift = base_w * base_h > kSharpLargeTexels ? 1 : 2;
++    job.wrap_u = ((w[7] >> 24) & 3u) == 0u, job.wrap_v = ((w[7] >> 26) & 3u) == 0u;  // repeat; the clamp modes read the edge texel
++    job.words.resize(static_cast<std::size_t>(base_w) * base_h);
++    for (std::uint32_t y = 0; y < base_h; ++y)
++        for (std::uint32_t x = 0; x < base_w; ++x) job.words[y * base_w + x] = convert_texel_1x(w, read_pixel_1x(w + 25, x, y));
++    g_sharp_dec[key] = 0xFFFFFFFFu;
++    static const bool started = (std::thread(sharp_worker).detach(), true);
++    (void)started;
++    {
++        const std::lock_guard lock(g_sharp.mutex);
++        g_sharp.todo.push_back(std::move(job));
++    }
++    g_sharp.cv.notify_one();
++    return 0xFFFFFFFFu;
++}
++
++// At the end of a frame, never while drawing: the copies made since go into g_decoded, kSharpUploadWords a frame (one larger copy alone).
++void upload_sharp_textures() {
++    if (!g_tex_sharp) return;
++    for (std::uint32_t budget = kSharpUploadWords;;) {
++        SharpJob job;
++        {
++            const std::lock_guard lock(g_sharp.mutex);
++            if (g_sharp.done.empty() || (budget < kSharpUploadWords && g_sharp.done.front().words.size() > budget)) break;
++            job = std::move(g_sharp.done.front());
++            g_sharp.done.pop_front();
++        }
++        const auto n = static_cast<std::uint32_t>(job.words.size());
++        if (g_override_used + n > kDecodedOverrideWords) {  // full: start again at the beginning; what was there is made again when drawn
++            g_override_used = 0;
++            for (auto &kv : g_tex_index) kv.second.cached_dec = 0xFFFFFFFFu;
++            for (auto it = g_sharp_dec.begin(); it != g_sharp_dec.end();) it = it->second != 0xFFFFFFFFu ? g_sharp_dec.erase(it) : std::next(it);
++            std::fprintf(stderr, "[gpu] sharp textures: the room for copies is full after %u, starting again\n", g_sharp_made);
++        }
++        const std::uint32_t dec_offset = kCachedWords + kDecodedWords + g_override_used;
++        g_override_used += n;
++        wgpuQueueWriteBuffer(g_queue, g_decoded, static_cast<std::uint64_t>(dec_offset) * 4, job.words.data(), static_cast<std::uint64_t>(n) * 4);
++        g_sharp_dec[job.key] = dec_offset | (job.shift << 28);
++        ++g_sharp_made;
++        budget -= std::min(budget, n);
++    }
++    if (g_sharp_made != g_sharp_logged && frame_count() % 60 == 0) {
++        std::fprintf(stderr, "[gpu] sharp textures: %u made\n", g_sharp_made);
++        g_sharp_logged = g_sharp_made;
++    }
++}
++
+ // Called during plan_decodes: never calls stat(); reads only in-memory flags updated at upload time and every 120 frames at frame end.
+ std::uint32_t resolve_tex_override(const std::uint32_t *w, std::uint32_t base_w, std::uint32_t base_h) {
+     if (!g_tex_overrides_enabled) return 0xFFFFFFFFu;
+     const std::uint32_t tw = w[15] & 0xFFu, th = w[15] >> 8;
+-    if (tw > 10 || th > 10 || !g_tex_size_in_index[tw][th]) return 0xFFFFFFFFu;
++    if (tw > 10 || th > 10 || (!g_tex_sharp && !g_tex_size_in_index[tw][th])) return 0xFFFFFFFFu;
+     if (rendered(pages(w[12], w[13], w[14], 0, 0, static_cast<int>(base_w) - 1, static_cast<int>(base_h) - 1))) return 0xFFFFFFFFu;
+     const std::uint64_t base_key = lookup_drawn_tex_key(w, base_w, base_h);
+     if (!base_key || base_key == 1ull) return 0xFFFFFFFFu;
+     const std::uint64_t pal_key = clut_tex_key(w, base_key);
+     auto it = g_tex_index.find(pal_key);
+     if (it == g_tex_index.end() && pal_key != base_key) it = g_tex_index.find(base_key);
+-    if (it == g_tex_index.end()) return 0xFFFFFFFFu;
++    if (it == g_tex_index.end()) return g_tex_sharp ? sharp_tex(w, pal_key, base_w, base_h) : 0xFFFFFFFFu;
+     TexIndexEntry &e = it->second;
+     if (!e.tracked) {
+         e.tracked = true;
+@@ -5903,6 +6089,7 @@ void flush() {
+     if (stat::g_on) stat::frame_end();
+     dec_stat_frame();
+     poll_tex_overrides_frame();
++    upload_sharp_textures();
+     if (hwcache::g_on && hwcache::counting()) {
+         if (hwcache::verify_on()) {
+             static std::vector<std::uint8_t> memory(kMemorySize);
+@@ -6244,6 +6431,17 @@ const char *present_mode_name(WGPUPresentMode mode) {
      }
  }
  
@@ -1527,7 +1762,7 @@ index 0b8c117..1e5d733 100644
  bool attach_surface(const SurfaceTarget &target) {
      if (g_mode != Mode::primary || !g_device) return false;
      post::drain();
-@@ -6292,10 +6303,10 @@ bool attach_surface(const SurfaceTarget &target) {
+@@ -6292,10 +6490,10 @@ bool attach_surface(const SurfaceTarget &target) {
              g_surface_format = caps.formats[i];
              break;
          }
@@ -1542,7 +1777,7 @@ index 0b8c117..1e5d733 100644
      // With the speed limit off (PS2_NO_LIMIT, a measuring run) on Direct3D 12, Mailbox makes the window thread wait for the screen's refresh
      // when our window is in front; Immediate does not. Normal play keeps Mailbox. PS2_PRESENT_MODE below still wins.
      if (g_dx12_compiler) {
-@@ -6314,6 +6325,7 @@ bool attach_surface(const SurfaceTarget &target) {
+@@ -6314,6 +6512,7 @@ bool attach_surface(const SurfaceTarget &target) {
          if (offered) g_present_mode = asked;
          else std::fprintf(stderr, "[gpu] PS2_PRESENT_MODE=%s is not fifo, relaxed, mailbox or immediate, or this surface does not offer it: ignored\n", want.c_str());
      }
@@ -1550,7 +1785,7 @@ index 0b8c117..1e5d733 100644
      if (const int latency = std::atoi(os::env("PS2_FRAME_LATENCY").c_str()); latency >= 1 && latency <= 8) g_frame_latency = static_cast<std::uint32_t>(latency);
      {
          std::string offers;
-@@ -6416,6 +6428,16 @@ void resize_surface(std::uint32_t width, std::uint32_t height) {
+@@ -6416,6 +6615,16 @@ void resize_surface(std::uint32_t width, std::uint32_t height) {
      configure_surface();
  }
  

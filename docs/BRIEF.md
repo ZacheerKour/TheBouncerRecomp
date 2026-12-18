@@ -45,6 +45,9 @@ handoff; keep it under two pages. Open work is in beads (`bd ready`), not here.
 - Where the Pause menus are used: 1 story fights, 2 (SKIP) story movies, 3 Survival and Versus.
 - Native 16:9 (`aspect` in `keys.ini`, default 4:3): `src/pcsettings/wide.cpp` and `WIDESCREEN.md`. The game's projection is widened, its 2D layer squeezed, the fight HUD kept at the edges; flat screens and movies are 4:3 with bars.
   The Display page's new row sits between Window Size and VSync.
+- Sharp textures (`textures` in `keys.ini`, default 0 Original; Graphics page and launcher; used at the next start, as `PS2_TEX_SHARP`): `sharp_tex` in `gpu.cpp` (patch 0006)
+  hooks the toolkit's .png override path. A texture drawn unchanged for 8 frames is copied at 1x and sent to a worker thread (Catmull-Rom, linear alpha, unsharp 0.5);
+  the copy is uploaded at a frame's end, 4M texels a frame at most, and drawn from then on. 4x up to 128x128, 2x above. Movies' pictures change too fast and stay 1x.
 - Layout units are not picture lines: picture y = layout y * 11 / 12 - 3, of 448.
 
 ## Goals (2026-12-17; full evidence in `PORT_GOALS.md`)
@@ -56,7 +59,7 @@ handoff; keep it under two pages. Open work is in beads (`bd ready`), not here.
 | G3 Launcher | Partial: `Play.cmd` builds the launcher, which builds the game and shows the progress; run by script from a clean clone (`devtest.py setup`) | a person clicks through it (`bouncer-c3t`) |
 | G4 Playtest-ready | Partial: a clean clone builds with only Git and Python on the PC, in a folder with a space, accent and apostrophe, and runs; save, quit, load and play on works by script; no person has played it | `bouncer-c3t` |
 | G5 GitHub-ready | Done as far as the owner wants: GitHub still serves the old commits by id, and the owner lets that be (`bouncer-dd3`) | - |
-| G6 Upscaling | Partial: Auto and Spatial are edge-directed (FSR 1 EASU); compared with Off and Sharp at 720p to 4K and 16:9: no seams, halos or wrong bars | movies and motion (a person); 60 fps depends on G1 |
+| G6 Upscaling | Partial: Auto and Spatial are edge-directed (FSR 1 EASU); compared with Off and Sharp at 720p to 4K and 16:9: no seams, halos or wrong bars. Sharp textures built in (2026-12-17, `bouncer-66v`): 60 fps in three fights, the train roof open | speed of the final build on a free card; movies and motion (a person) |
 
 ## Decisions by the owner
 
@@ -107,6 +110,8 @@ handoff; keep it under two pages. Open work is in beads (`bd ready`), not here.
 - `python tools/devtest.py launcher`: the launcher's Aspect ratio row alone.
 - `python tools/devtest.py switch [minutes]`: changes the aspect ratio with real keys until the game crashes or the time is over (not part of `check`).
 - The fight checks need `work/g1_brawl.state`, which is ignored and only on this computer.
+- Sharp textures: `work/tex_sharp.py` (Original and Sharp side by side, `shots/tex_ab_*.png`), `work/tex_motion.py` (16 frames in a row in the brawl and on the train roof,
+  `shots/motion_*.png`), `bash work/tex_bench.sh` (rtbench, four fights at 2x, both ways; `work/tex_bench.txt`). Check the card is free first (below).
 - `python tools/devtest.py upscalers [part of a name]`: every upscaler on one held picture, 720p to 4K. `setup [disc]`: a first build from a clean clone in the temp folder, through `Play.cmd` and the launcher (3 minutes).
 - `python tools/play_on.py <state> <frame> <to frame>` plays the story on by itself (headless) and leaves pictures and states; that is how to reach later scenes.
 - `python tools/rtbench.py --hidden ...` measures on the hidden desktop, with pictures at the start and the end. Without `--hidden` it opens a window: ask first.
@@ -153,18 +158,22 @@ handoff; keep it under two pages. Open work is in beads (`bd ready`), not here.
   2x, drops to 1x when 20 of 30 frames are late, and tries 2x again after 30 s (`host/auto_scale.hpp`).
 - `work/g1_story_73600.state` is the end of the station fight: Points Exchange after about 15 s.
 - More about speed and saves: end of `PORT_GOALS.md`.
+- A 4x copy of every texture: in the train fight the 28M texels of room filled after 143 copies, and all went back to 1x to be made again. Textures over 128x128 get 2x now.
+- `devtest.py check` while the owner plays a game (World of Warcraft took 46 % of the card on 2026-12-17 evening): the real-window checks with fixed waits fail, a
+  different few each run (49/52, 51/52). The esc of the 16:9 Pause check now waits 2 s. To see what uses the card: the `\GPU Engine(*engtype_3D)` counter by pid.
 
 ## Next step
 
-Native 16:9 (`bouncer-7sw`) is done and closed; evidence with dates in `WIDESCREEN.md`. Next: `bouncer-66v`, sharper textures built into the game (owner's choice, 2026-12-17).
+`bouncer-66v`, sharper textures, is built but not closed (2026-12-17). Done: runtime copies, the Textures row (Graphics page, `keys.ini`, launcher), checks.
+Evidence: `devtest.py check` has "a change on every row is saved" and "Reset All" with `textures` (ok), Sharp makes 102 copies in the brawl and changes its picture
+by 0.96 of 255 with 0 copies in 10 s of a movie (ok), the launcher's Textures row by key and click (ok). Pictures `build/devtest/shots/tex_zoom.png`, `motion_*.png`:
+finer posters, walls, roof grating; fine detail changes 2.68 -> 2.98 (brawl) and 2.80 -> 3.06 (train) between frames, which more detail alone gives; no shimmer seen in 16 frames.
+rtbench at a fixed 2x, 1920x1080, hidden desktop, card free (1 %), the build with 4x for every texture, Original / Sharp fps (worst ms): brawl 60.01 / 60.11 (16.81 / 16.74),
+Versus 60.00 / 60.09 (17.43 / 16.98), station 60.04 / 59.97 (17.97 / 16.83), train roof 60.03 / **56.07 with one frame of 1177 ms** at frame 90398; again 59.71 (worst 18.57,
+the room filled after 143 copies). Not explained; then the 2x for large textures went in.
+Left: (1) `bash work/tex_bench.sh` with this build on a free card, the train roof three times; if the long frame comes back, find it (it is in the window thread:
+`wait_window_ms`); (2) a full `devtest.py check` on a free card (the last two had the owner's game on the card); then close `bouncer-66v`. The default stays Original until then.
 What is not pushed yet: `git log origin/main..HEAD`. Ask before the next push.
-Sharper textures (tried 2026-12-17, `work/tex_try.py`, pictures `work/tex/ab.png`): the toolkit can write the textures out (`PS2_TEX_DUMP`) and load 2x, 4x or 8x PNGs in their place
-(`PS2_TEX_OVERRIDES`, its README). First brawl, 76 textures at 4x (Lanczos and sharpening): visibly sharper at a resolution of 2x and 60.34 fps against 60.33 without; one pause of
-0.5 s when all 76 load at once. The limit is 28M texels at a time. Owner chose 2026-12-17: built into the game, not an AI pack. Plan: the runtime makes the 4x copy itself when a texture is uploaded (near the override path in
-`gpu.cpp`, about line 1450; no files, nothing from the disc written out), with less sharpening than the trial (the concrete wall went grainy); a Textures row Original/Sharp
-on the Graphics page (`src/pcsettings/menu.cpp`), in `keys.ini` (keymap, port_settings) and in `hub/launcher.cpp`, default Original until measured; spread the work over
-frames so there is no 0.5 s pause. Clock Tower's xBR filter is PolyForm Noncommercial: do not copy it. Check: rtbench in the four fights, a devtest check that the row
-writes keys.ini, pictures in motion for shimmer.
 Waiting for the owner or a person:
 1. `bouncer-c3t`: the playtest (`docs/PLAYTEST.md`), by the owner, with 16:9 and switching the aspect ratio, sound, feel, a real pad, and clicking through `Play.cmd` and the launcher.
 2. `bouncer-oyc` (deferred): needs a PS2 or PCSX2 to compare with.
